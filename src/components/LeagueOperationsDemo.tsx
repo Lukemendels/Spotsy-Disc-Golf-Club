@@ -124,7 +124,10 @@ export const LeagueOperationsDemo: React.FC = () => {
     });
   };
 
-  const updatePlayer = (player: LeagueCheckIn, patch: { division?: string; acePotPaid?: boolean }) => {
+  const updatePlayer = (
+    player: LeagueCheckIn,
+    patch: { division?: string; spotsyTag?: number; staffordTag?: number; acePotPaid?: boolean },
+  ) => {
     const attendance = rawAttendance.find((a) => a.id === player.attendanceId);
     if (!attendance) return;
     const existingPayment = rawPayments.find((p) => p.attendanceId === attendance.id);
@@ -134,6 +137,8 @@ export const LeagueOperationsDemo: React.FC = () => {
         attendance,
         existingPayment,
         division: patch.division,
+        spotsyTag: patch.spotsyTag,
+        staffordTag: patch.staffordTag,
         aceConfirmed: patch.acePotPaid,
         confirmedByUid: user.uid,
       }),
@@ -295,7 +300,13 @@ export const LeagueOperationsDemo: React.FC = () => {
           Payment updates refresh ace eligibility and tag edits recalculate the tag preview; imported scores and history stay saved. Adding or removing attendees requires results reconciliation.
         </p>
         {players.length > 0 && (
-          <RosterTable players={players} checkInClosed={checkInClosed} updatePlayer={updatePlayer} removePlayer={removePlayer} />
+          <RosterTable
+            players={players}
+            checkInClosed={checkInClosed}
+            updatePlayer={updatePlayer}
+            removePlayer={removePlayer}
+            onInvalid={setErrorMsg}
+          />
         )}
       </section>
 
@@ -400,12 +411,71 @@ const Metric: React.FC<{ value: React.ReactNode; label: string; className?: stri
   </div>
 );
 
+const TagInput: React.FC<{
+  value?: number;
+  pool: string;
+  playerId: string;
+  disabled: boolean;
+  onCommit: (next: number) => void;
+  onInvalid: (msg: string | null) => void;
+}> = ({ value, pool, playerId, disabled, onCommit, onInvalid }) => {
+  const [draft, setDraft] = useState(value ? String(value) : "");
+
+  useEffect(() => {
+    setDraft(value ? String(value) : "");
+  }, [value]);
+
+  const commit = () => {
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      if ((value ?? 0) !== 0) {
+        onInvalid(null);
+        onCommit(0);
+      }
+      return;
+    }
+    if (!/^\d+$/.test(trimmed) || Number(trimmed) < 1 || Number(trimmed) > 9999) {
+      setDraft(value ? String(value) : "");
+      onInvalid("Tags must be whole numbers between 1 and 9999");
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (parsed !== (value ?? 0)) {
+      onInvalid(null);
+      onCommit(parsed);
+    }
+  };
+
+  return (
+    <input
+      aria-label={`${pool} tag for ${playerId}`}
+      type="text"
+      inputMode="numeric"
+      placeholder="—"
+      disabled={disabled}
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.currentTarget.blur();
+        }
+      }}
+      className="w-16 rounded border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-50"
+    />
+  );
+};
+
 const RosterTable: React.FC<{
   players: LeagueCheckIn[];
   checkInClosed: boolean;
-  updatePlayer: (player: LeagueCheckIn, patch: { division?: string; acePotPaid?: boolean }) => void;
+  updatePlayer: (
+    player: LeagueCheckIn,
+    patch: { division?: string; spotsyTag?: number; staffordTag?: number; acePotPaid?: boolean },
+  ) => void;
   removePlayer: (player: LeagueCheckIn) => void;
-}> = ({ players, checkInClosed, updatePlayer, removePlayer }) => (
+  onInvalid: (msg: string | null) => void;
+}> = ({ players, checkInClosed, updatePlayer, removePlayer, onInvalid }) => (
   <div className="overflow-x-auto rounded-xl border border-slate-200">
     <table className="w-full min-w-[760px] text-left text-xs">
       <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -435,8 +505,26 @@ const RosterTable: React.FC<{
                 {DEMO_DIVISIONS.map((division) => <option key={division}>{division}</option>)}
               </select>
             </td>
-            <td className="px-3 py-2">{player.spotsyTag ?? "—"}</td>
-            <td className="px-3 py-2">{player.staffordTag ?? "—"}</td>
+            <td className="px-3 py-2">
+              <TagInput
+                value={player.spotsyTag}
+                pool="Spotsy"
+                playerId={player.id}
+                disabled={checkInClosed}
+                onCommit={(spotsyTag) => updatePlayer(player, { spotsyTag })}
+                onInvalid={onInvalid}
+              />
+            </td>
+            <td className="px-3 py-2">
+              <TagInput
+                value={player.staffordTag}
+                pool="Stafford"
+                playerId={player.id}
+                disabled={checkInClosed}
+                onCommit={(staffordTag) => updatePlayer(player, { staffordTag })}
+                onInvalid={onInvalid}
+              />
+            </td>
             <td className="px-3 py-2">
               <label className="flex items-center gap-1.5">
                 <input

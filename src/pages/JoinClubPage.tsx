@@ -72,27 +72,27 @@ export const JoinClubPage: React.FC = () => {
             Join Spotsy Disc Golf Club
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-xl">
-            Support course maintenance, compete in weekly tag battles, and unlock member-only access to Wilderness Ridge & Hazel Run.
+            Support course maintenance, compete in weekly tag battles, and enjoy member perks at local courses including Wilderness Ridge and Loriella Park.
           </p>
         </div>
 
         {/* Pricing Badge */}
         <div className="bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 shrink-0 text-center">
-          <span className="text-2xl font-extrabold text-green-400">$25</span>
-          <span className="text-xs text-slate-300 font-bold block">/ Annual Membership</span>
+          <span className="text-2xl font-extrabold text-green-400">Annual</span>
+          <span className="text-xs text-slate-300 font-bold block">Dues confirmed by treasurer</span>
         </div>
       </div>
 
       {/* Benefits Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Private Access */}
+        {/* Club Course Perks */}
         <div className="bg-white border border-slate-200 card-shadow p-5 rounded-xl space-y-2">
           <div className="p-2 bg-green-50 text-green-700 rounded-lg w-fit border border-green-100">
             <Lock className="w-5 h-5" />
           </div>
-          <h3 className="text-base font-bold text-slate-900">Private Course Access</h3>
+          <h3 className="text-base font-bold text-slate-900">Club Course Perks</h3>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Your member badge grants full playing privileges at <strong className="text-green-700">Wilderness Ridge DGC</strong> and <strong className="text-teal-700">Hazel Run DGC</strong>—two premier championship layouts reserved exclusively for Spotsy Club members.
+            A current club tag unlocks free play at <strong className="text-green-700">Wilderness Ridge</strong> (check current WPR resort details for <strong className="text-teal-700">Hazel Grove at WPR</strong>) alongside public favorites like <strong className="text-slate-800">Loriella Park</strong>.
           </p>
         </div>
 
@@ -112,9 +112,9 @@ export const JoinClubPage: React.FC = () => {
           <div className="p-2 bg-green-50 text-green-700 rounded-lg w-fit border border-green-100">
             <Gift className="w-5 h-5" />
           </div>
-          <h3 className="text-base font-bold text-slate-900">Tournament Discounts</h3>
+          <h3 className="text-base font-bold text-slate-900">Club Event & Tag Perks</h3>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Save $5-$10 on entry fees for all club-hosted PDGA tournaments and seasonal specials, plus access to member-only CTP prizes and ace pots.
+            Members qualify for weekly bag tag battles, optional ace pots, and CTP prizes. Exact tournament entry benefits are confirmed per event by leadership.
           </p>
         </div>
 
@@ -149,7 +149,7 @@ export const JoinClubPage: React.FC = () => {
             </span>
             <h4 className="font-bold text-slate-900 text-xs">Confirm dues with the treasurer</h4>
             <p className="text-slate-600 leading-relaxed">
-              Demo payment instructions are intentionally withheld. The treasurer must confirm the official amount, membership period, benefits and approved payment channel. Demo login and payment requests do not establish paid membership.
+              Confirm official dues, membership period, benefits, and approved payment channel with the club treasurer. Signing in here does not establish paid membership.
             </p>
           </div>
 
@@ -184,7 +184,7 @@ export const JoinClubPage: React.FC = () => {
           <div>
             <h3 className="text-base font-bold text-slate-900">Don't Use Facebook? Get Email Updates!</h3>
             <p className="text-xs text-slate-500">
-              Concept: a non-Facebook announcement pathway. Use a fictional email for the local form; delivery and consent handling require future club approval.
+              Opt in with your verified Google email to receive non-Facebook club announcements once email delivery is enabled by leadership.
             </p>
           </div>
         </div>

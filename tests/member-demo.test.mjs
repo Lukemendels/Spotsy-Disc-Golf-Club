@@ -194,3 +194,24 @@ test('Firebase Auth, named Firestore Enterprise DB, and hardened rules are wired
   assert.match(rules, /request\.auth\.token\.email_verified == true/);
   assert.doesNotMatch(rules, /function isValidLeagueState\([^)]*\)\s*\{[^}]*'cardsJson'/);
 });
+
+test('Track 2 polish: service worker cache hygiene, accurate copy, and course badge fix', () => {
+  const sw = fs.readFileSync('public/sw.js', 'utf8');
+  assert.match(sw, /spotsy-discgolf-pages-v3/);
+  assert.match(sw, /url\.origin !== self\.location\.origin/);
+  assert.match(sw, /scopedUrl\("activity\.json"\)/);
+  assert.match(sw, /if \(response\.ok\)/);
+
+  const createRoundModal = fs.readFileSync('src/components/CreateRoundModal.tsx', 'utf8');
+  assert.doesNotMatch(createRoundModal, /\.includes\("Required"\)/);
+  assert.match(createRoundModal, /courseAccessBadge/);
+
+  for (const relPath of [
+    'src/pages/HomePage.tsx',
+    'src/pages/JoinClubPage.tsx',
+    'src/pages/NewToDiscGolfPage.tsx',
+  ]) {
+    const content = fs.readFileSync(relPath, 'utf8');
+    assert.doesNotMatch(content, /Hazel Run|\$25/);
+  }
+});

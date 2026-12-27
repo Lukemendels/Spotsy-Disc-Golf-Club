@@ -12,6 +12,17 @@ interface CreateRoundModalProps {
   onSuccess?: () => void;
 }
 
+function courseAccessBadge(accessFees: string): string {
+  const lower = accessFees.toLowerCase();
+  if (lower.includes("private") || lower.includes("permission")) {
+    return "Private / Permission";
+  }
+  if (lower.includes("resort") || lower.includes("club member") || lower.includes("$")) {
+    return "Resort / Pay-to-Play";
+  }
+  return "Public";
+}
+
 export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
   courses,
   isOpen,
@@ -136,7 +147,7 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
             >
               {courses.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name} ({c.accessFees.includes("Required") ? "Club Access" : "Public"})
+                  {c.name} ({courseAccessBadge(c.accessFees)})
                 </option>
               ))}
             </select>

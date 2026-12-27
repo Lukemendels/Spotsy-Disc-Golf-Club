@@ -133,7 +133,7 @@ export const NewToDiscGolfPage: React.FC<NewToDiscGolfPageProps> = () => {
             <li className="flex items-start gap-2">
               <CheckCircle2 className="w-3.5 h-3.5 text-green-600 shrink-0 mt-0.5" />
               <span>
-                <strong className="text-slate-800">Pack It In, Pack It Out:</strong> Keep Loriella and Pratt clean—never leave trash or bottle caps on the course.
+                <strong className="text-slate-800">Pack It In, Pack It Out:</strong> Keep Loriella, Curtis Memorial, and every local park clean—never leave trash or bottle caps on the course.
               </span>
             </li>
             <li className="flex items-start gap-2">
@@ -167,12 +167,12 @@ export const NewToDiscGolfPage: React.FC<NewToDiscGolfPageProps> = () => {
           <h3 className="text-base font-bold text-slate-900">4. Best Local Beginner Layouts</h3>
           <div className="space-y-1.5 text-xs text-slate-600">
             <div className="p-2 bg-slate-50 rounded-lg border border-slate-200">
-              <p className="font-bold text-slate-800">Pratt Park Open Layout</p>
-              <p className="text-slate-500">Wide open fairways, minimal water hazards, forgiving rough.</p>
+              <p className="font-bold text-slate-800">Loriella Park (Red Tees → Red Baskets)</p>
+              <p className="text-slate-500">Shorter tee positions designed for approachable distances and shot-shaping practice.</p>
             </div>
             <div className="p-2 bg-slate-50 rounded-lg border border-slate-200">
-              <p className="font-bold text-slate-800">Loriella Park Short Tees</p>
-              <p className="text-slate-500">Shortened concrete tee pads designed specifically for high accuracy and shorter distances.</p>
+              <p className="font-bold text-slate-800">Curtis Memorial Park (Red Tees → Short Baskets) &amp; 6 Bears &amp; a Goat</p>
+              <p className="text-slate-500">Beginner-friendly short tees at Curtis plus the 9-hole putting/approach course behind 6 Bears &amp; a Goat (max ~100 ft). Check UDisc before visiting John Lee Pratt Park due to back-nine condition advisories.</p>
             </div>
           </div>
         </div>

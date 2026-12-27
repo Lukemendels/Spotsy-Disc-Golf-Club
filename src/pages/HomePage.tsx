@@ -54,7 +54,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           </h2>
 
           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed max-w-xl">
-            Join the region's most active disc golf community. Members get exclusive access to Hazel Run & Wilderness Ridge private layouts, bag tag leagues, and casual round match-ups.
+            Join the region's most active disc golf community for weekly bag tag leagues, casual round match-ups, and club perks at local courses like Loriella Park and Wilderness Ridge.
           </p>
 
           <div className="flex flex-wrap gap-3 pt-2">
@@ -62,7 +62,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               onClick={() => onNavigate("join")}
               className="px-6 py-2.5 bg-green-500 hover:bg-green-400 text-white rounded-full font-bold text-xs sm:text-sm transition-all shadow-lg shadow-green-500/20"
             >
-              Join the Club ($25/Yr)
+              Join the Club
             </button>
             <button
               onClick={() => onNavigate("beginner")}
