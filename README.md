@@ -25,5 +25,6 @@ The existing Pages deployment workflow is unchanged. This branch's new checks ru
 
 - [Demo walkthrough and adoption discussion](docs/adoption-demo.md)
 - [Demo boundaries and future production decisions](docs/demo-boundaries.md)
+- [Facebook group feed sync setup](docs/facebook-feed-sync.md)
 
 The repository uses `package-lock.json` and npm as its dependency baseline. Unused AI Studio server/model dependencies were removed; Firebase remains a dependency for the existing planned stack, but the demo runtime uses an explicitly local document adapter.

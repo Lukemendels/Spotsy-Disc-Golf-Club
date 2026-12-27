@@ -1,0 +1,85 @@
+name: Sync Facebook Group Feed
+
+on:
+  schedule:
+    # Every 6 hours (off the top of the hour). At 5 posts/run this uses ~600 posts/mo
+    # (~$3.00/mo), staying within Apify's permanent $5/mo Free tier credits.
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      results_limit:
+        description: 'Number of latest posts to fetch (1-20)'
+        required: false
+        default: '5'
+        type: string
+
+concurrency:
+  group: sync-facebook-feed
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check Apify token secret
+        id: check_secret
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ -z "$APIFY_TOKEN" ]; then
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "::error::Missing APIFY_TOKEN secret. Add it under Settings -> Secrets and variables -> Actions."
+              exit 1
+            fi
+            echo "::notice::APIFY_TOKEN secret is not configured yet; skipping scheduled Facebook feed sync."
+            echo "has_token=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "has_token=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        if: steps.check_secret.outputs.has_token == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup Node
+        if: steps.check_secret.outputs.has_token == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Sync Facebook group activity feed
+        id: sync
+        if: steps.check_secret.outputs.has_token == 'true'
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          APIFY_ACTOR_ID: ${{ vars.APIFY_ACTOR_ID }}
+          FACEBOOK_GROUP_URL: ${{ vars.FACEBOOK_GROUP_URL }}
+          RESULTS_LIMIT: ${{ inputs.results_limit || '5' }}
+        run: node scripts/sync-facebook-feed.mjs
+
+      - name: Commit, push, and trigger GitHub Pages deploy
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if git diff --quiet -- public/activity.json; then
+            echo "No diff in public/activity.json; skipping commit and deploy."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/activity.json
+          git commit -m "Sync Facebook group activity feed"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          # Pushes made with GITHUB_TOKEN do not trigger on: push workflows,
+          # so explicitly dispatch deploy-pages.yml to publish the updated feed.
+          gh workflow run deploy-pages.yml --ref main
