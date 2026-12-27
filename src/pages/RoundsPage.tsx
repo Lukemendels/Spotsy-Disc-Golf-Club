@@ -172,8 +172,8 @@ export const RoundsPage: React.FC<RoundsPageProps> = ({ rounds, courses, onRefre
         {sortedRounds.length === 0 ? (
           <div className="bg-white border border-slate-200 p-10 rounded-xl text-center space-y-2 card-shadow">
             <Users className="w-10 h-10 text-slate-400 mx-auto" />
-            <h3 className="text-sm font-bold text-slate-800">No Casual Rounds Found</h3>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">Be the first to post a tee time for local players!</p>
+            <h3 className="text-sm font-bold text-slate-800">{user ? "No rounds found" : "Sign in to see open rounds"}</h3>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">Post a tee time to invite other players.</p>
             <button onClick={() => setIsModalOpen(true)} className="bg-green-600 hover:bg-green-500 text-white font-bold px-4 py-2 rounded-lg text-xs inline-flex items-center gap-1 mt-2">
               <Plus className="w-4 h-4" /> Post a Round
             </button>

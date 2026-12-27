@@ -14,7 +14,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, events }) => 
       <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl text-white shadow-xl">
         <div className="flex items-center gap-1.5 text-green-400 text-xs font-bold uppercase tracking-wider mb-1"><Compass className="w-4 h-4" /><span>Fredericksburg · Spotsylvania · Stafford Area</span></div>
         <h1 className="text-2xl font-extrabold tracking-tight">Local Disc Golf Courses</h1>
-        <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">Reference directory for the concept demo. Layouts and access notes were checked against current course sources; use the UDisc link on each card for the freshest course status and map.</p>
+        <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">Check UDisc for current layouts, access and course conditions before you go.</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

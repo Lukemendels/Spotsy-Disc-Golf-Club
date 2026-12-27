@@ -294,7 +294,12 @@ export function subscribeLeagueData({
   let results: SavedResult[] = [];
   let imports: Array<{ id: string; eventId: string; filename: string; importedAt: string }> = [];
 
-  const emit = () => {
+  // Avoid briefly showing an empty roster or offering a second profile while
+  // the first snapshots for the current account are still arriving.
+  const ready = new Set<string>();
+  const emit = (source: string) => {
+    ready.add(source);
+    if (ready.size < unsubs.length) return;
     onChange(
       assembleSnapshot(
         eventId,
@@ -329,7 +334,7 @@ export function subscribeLeagueData({
         collection(db, 'leagueMembers'),
         (snap) => {
           ownMembers = snap.docs.map((d) => d.data() as FirestoreMemberDoc);
-          emit();
+          emit('players');
         },
         report(OperationType.LIST, 'leagueMembers'),
       ),
@@ -337,7 +342,7 @@ export function subscribeLeagueData({
         collection(db, 'udiscMappings'),
         (snap) => {
           rawMappings = snap.docs.map((d) => d.data() as FirestoreMappingDoc);
-          emit();
+          emit('handles');
         },
         report(OperationType.LIST, 'udiscMappings'),
       ),
@@ -345,7 +350,7 @@ export function subscribeLeagueData({
         query(collection(db, 'leagueAttendance'), where('eventId', '==', eventId)),
         (snap) => {
           rawAttendance = snap.docs.map((d) => d.data() as FirestoreAttendanceDoc);
-          emit();
+          emit('attendance');
         },
         report(OperationType.LIST, 'leagueAttendance'),
       ),
@@ -353,7 +358,7 @@ export function subscribeLeagueData({
         query(collection(db, 'leaguePayments'), where('eventId', '==', eventId)),
         (snap) => {
           rawPayments = snap.docs.map((d) => d.data() as FirestorePaymentDoc);
-          emit();
+          emit('payments');
         },
         report(OperationType.LIST, 'leaguePayments'),
       ),
@@ -361,7 +366,7 @@ export function subscribeLeagueData({
         collection(db, 'accountClaims'),
         (snap) => {
           rawClaims = snap.docs.map((d) => d.data() as FirestoreClaimDoc);
-          emit();
+          emit('claims');
         },
         report(OperationType.LIST, 'accountClaims'),
       ),
@@ -369,7 +374,7 @@ export function subscribeLeagueData({
         doc(db, 'leagueCards', eventId),
         (snap) => {
           leagueCardsDoc = snap.exists() ? (snap.data() as FirestoreLeagueCardsDoc) : null;
-          emit();
+          emit('cards');
         },
         report(OperationType.GET, `leagueCards/${eventId}`),
       ),
@@ -377,7 +382,7 @@ export function subscribeLeagueData({
         query(collection(db, 'leagueResults'), where('eventId', '==', eventId)),
         (snap) => {
           results = snap.docs.map((d) => d.data() as SavedResult);
-          emit();
+          emit('results');
         },
         report(OperationType.LIST, 'leagueResults'),
       ),
@@ -388,7 +393,7 @@ export function subscribeLeagueData({
             const data = d.data() as { id: string; eventId: string; filename: string; importedAt: string };
             return { id: data.id, eventId: data.eventId, filename: data.filename, importedAt: data.importedAt };
           });
-          emit();
+          emit('imports');
         },
         report(OperationType.LIST, 'leagueImports'),
       ),
@@ -399,7 +404,7 @@ export function subscribeLeagueData({
         query(collection(db, 'leagueMembers'), where('authUid', '==', uid)),
         (snap) => {
           ownMembers = snap.docs.map((d) => d.data() as FirestoreMemberDoc);
-          emit();
+          emit('players');
         },
         report(OperationType.LIST, 'leagueMembers'),
       ),
@@ -407,7 +412,7 @@ export function subscribeLeagueData({
         query(collection(db, 'guestClaimsDir'), where('claimable', '==', true)),
         (snap) => {
           guestDirectory = snap.docs.map((d) => d.data() as FirestoreGuestDirDoc);
-          emit();
+          emit('guests');
         },
         report(OperationType.LIST, 'guestClaimsDir'),
       ),
@@ -415,7 +420,7 @@ export function subscribeLeagueData({
         query(collection(db, 'udiscMappings'), where('ownerUid', '==', uid)),
         (snap) => {
           rawMappings = snap.docs.map((d) => d.data() as FirestoreMappingDoc);
-          emit();
+          emit('handles');
         },
         report(OperationType.LIST, 'udiscMappings'),
       ),
@@ -423,7 +428,7 @@ export function subscribeLeagueData({
         query(collection(db, 'leagueAttendance'), where('ownerUid', '==', uid)),
         (snap) => {
           rawAttendance = snap.docs.map((d) => d.data() as FirestoreAttendanceDoc);
-          emit();
+          emit('attendance');
         },
         report(OperationType.LIST, 'leagueAttendance'),
       ),
@@ -431,7 +436,7 @@ export function subscribeLeagueData({
         query(collection(db, 'leaguePayments'), where('ownerUid', '==', uid)),
         (snap) => {
           rawPayments = snap.docs.map((d) => d.data() as FirestorePaymentDoc);
-          emit();
+          emit('payments');
         },
         report(OperationType.LIST, 'leaguePayments'),
       ),
@@ -439,7 +444,7 @@ export function subscribeLeagueData({
         query(collection(db, 'accountClaims'), where('authId', '==', uid)),
         (snap) => {
           rawClaims = snap.docs.map((d) => d.data() as FirestoreClaimDoc);
-          emit();
+          emit('claims');
         },
         report(OperationType.LIST, 'accountClaims'),
       ),
@@ -452,7 +457,7 @@ export function subscribeLeagueData({
       (snap) => {
         leagueStateExists = snap.exists();
         leagueStateDoc = snap.exists() ? (snap.data() as FirestoreLeagueStateDoc) : defaultLeagueState(eventId);
-        emit();
+        emit('state');
       },
       report(OperationType.GET, `leagueState/${eventId}`),
     ),
@@ -509,7 +514,7 @@ export async function saveFirestoreMemberProfile(
   if (handle) {
     const ownedConflict = existingMappings.find((m) => m.username === handle && m.memberId !== memberId);
     if (ownedConflict) {
-      throw new Error('That UDisc username is already mapped. Request organizer review.');
+      throw new Error('That UDisc username is already in use. Ask the organizer to check it.');
     }
   }
 
@@ -583,7 +588,7 @@ export async function saveFirestoreMemberProfile(
     await batch.commit();
   } catch (err: any) {
     if (err?.code === 'permission-denied' && handle) {
-      throw new Error('Could not save profile. That UDisc username may already be mapped to another account — request organizer review.');
+      throw new Error('Couldn’t save your profile. Check your UDisc username or ask the organizer.');
     }
     handleFirestoreError(err, OperationType.WRITE, `leagueMembers/${memberId}`);
   }
@@ -603,7 +608,7 @@ export async function createFirestoreGuestMember(
   if (trimmedName.length > 100) throw new Error('Guest name must be 100 characters or fewer');
   if (trimmedPdga && !/^\d+$/.test(trimmedPdga)) throw new Error('PDGA number must contain digits only');
   if (handle && existingMappings.some((m) => m.username === handle)) {
-    throw new Error('Username already mapped; select that member or review the mapping.');
+    throw new Error('That UDisc username is already in use. Choose the existing player above.');
   }
 
   const id = `guest-${crypto.randomUUID().slice(0, 8)}`;
@@ -742,12 +747,12 @@ export async function updateFirestoreAttendanceAndPayment({
   try {
     const batch = writeBatch(db);
     if (division !== undefined || spotsyTag !== undefined || staffordTag !== undefined) {
-      batch.set(doc(db, 'leagueAttendance', attendance.id), {
-        ...attendance,
-        division: division ?? attendance.division,
-        spotsyTag: spotsyTag !== undefined ? spotsyTag : attendance.spotsyTag,
-        staffordTag: staffordTag !== undefined ? staffordTag : attendance.staffordTag,
-      } satisfies FirestoreAttendanceDoc);
+      // A tag correction must not overwrite a concurrent edit to another column.
+      batch.update(doc(db, 'leagueAttendance', attendance.id), {
+        ...(division !== undefined && { division }),
+        ...(spotsyTag !== undefined && { spotsyTag }),
+        ...(staffordTag !== undefined && { staffordTag }),
+      });
     }
     if (aceConfirmed !== undefined) {
       batch.set(doc(db, 'leaguePayments', attendance.id), {
@@ -846,9 +851,9 @@ export async function requestFirestoreGuestClaim(
   guestMemberId: string,
   existingClaims: FirestoreClaimDoc[],
 ): Promise<void> {
-  if (!guestMemberId) throw new Error('Select a guest record');
+  if (!guestMemberId) throw new Error('Choose your name from the guest list.');
   if (existingClaims.some((c) => c.authId === user.uid && c.status === 'pending')) {
-    throw new Error('You already have a pending claim under review.');
+    throw new Error('The organizer is already reviewing your request.');
   }
   const id = `${user.uid}__${guestMemberId}`;
   const now = new Date().toISOString();
@@ -872,7 +877,7 @@ export async function requestFirestoreGuestClaim(
     await batch.commit();
   } catch (err: any) {
     if (err?.code === 'permission-denied') {
-      throw new Error('You already have a pending claim under review or already requested this guest record.');
+      throw new Error('You already asked to link this check-in. Please see the organizer.');
     }
     handleFirestoreError(err, OperationType.CREATE, `accountClaims/${id}`);
   }
@@ -912,7 +917,7 @@ export async function reviewFirestoreClaim({
   }
 
   const target = rawMembers.find((m) => m.id === claim.memberId);
-  if (!target) throw new Error('Guest member record not found.');
+  if (!target) throw new Error('Can’t find that guest. Refresh the roster and try again.');
   if (target.authUid && target.authUid !== claim.authId) {
     throw new Error('Member already linked to another Google account.');
   }
@@ -920,7 +925,7 @@ export async function reviewFirestoreClaim({
   if (previous) {
     const prevAttSnap = await getDocs(query(collection(db, 'leagueAttendance'), where('memberId', '==', previous.id)));
     if (!prevAttSnap.empty) {
-      throw new Error('Requesting account already has attendance; resolve the conflict manually.');
+      throw new Error('This player is already on a roster. Check with them before linking the profiles.');
     }
   }
 
@@ -1051,7 +1056,7 @@ export async function commitFirestoreResults({
 }): Promise<{ repeated: boolean; importId: string }> {
   const preview = reconcile(state, rows, choices);
   if (!preview.ready) {
-    throw new Error('Resolve all exceptions and missing attendees before committing');
+    throw new Error('Match each player to a score before saving.');
   }
 
   const included = preview.resolved

@@ -25,12 +25,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab }) => 
   const { user, userProfile, isAdmin, loading, signInWithGoogle, signOut } = useAuth();
 
   const navItems = [
-    { id: "member", label: "Profile & League", icon: UserCheck },
+    { id: "member", label: "League check-in", icon: UserCheck },
     { id: "home", label: "Dashboard", icon: Home },
     { id: "events", label: "Events", icon: Calendar },
     { id: "rounds", label: "Casual Rounds", icon: Users },
     { id: "community", label: "Community Feed", icon: MessagesSquare },
-    { id: "clubOps", label: "Club Ops", icon: Wrench },
+    ...(isAdmin ? [{ id: "clubOps", label: "Run league night", icon: Wrench }] : []),
     { id: "beginner", label: "New Players", icon: GraduationCap },
     { id: "join", label: "Join the Club", icon: Sparkles },
     { id: "courses", label: "Courses", icon: MapPin },
@@ -46,8 +46,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab }) => 
       <div onClick={() => setActiveTab("home")} className="p-5 flex items-center gap-3 cursor-pointer group hover:bg-slate-800/50 transition-colors">
         <div className="w-10 h-10 bg-green-500 rounded-full flex items-center justify-center text-white font-bold text-xl shadow-md shadow-green-950/50 group-hover:scale-105 transition-transform">S</div>
         <div>
-          <h1 className="text-white font-bold leading-none text-lg tracking-tight">Spotsy DG</h1>
-          <p className="text-[10px] uppercase tracking-widest text-slate-400 mt-0.5 font-medium">Digital Platform</p>
+          <h1 className="text-white font-bold leading-none text-lg tracking-tight">Spotsy</h1>
+          <p className="text-[10px] uppercase tracking-widest text-slate-400 mt-0.5 font-medium">Disc Golf Club</p>
         </div>
       </div>
 
@@ -84,7 +84,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab }) => 
             </div>
             <button onClick={() => setActiveTab(isAdmin ? "admin" : "member")} className="w-full py-2 bg-green-600 hover:bg-green-500 text-white rounded text-xs font-bold transition-colors uppercase tracking-wider shadow-sm flex items-center justify-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{isAdmin ? "Admin Panel" : "Profile & League"}</span>
+              <span>{isAdmin ? "Admin Panel" : "My profile"}</span>
             </button>
           </div>
         ) : (
@@ -98,7 +98,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab }) => 
               <span>Sign in with Google</span>
             </button>
             <button onClick={() => setActiveTab("member")} className="w-full py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-xs font-medium border border-slate-700">
-              Profile & League Check-In
+              League check-in
             </button>
           </div>
         )}

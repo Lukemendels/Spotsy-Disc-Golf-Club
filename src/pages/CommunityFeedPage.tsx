@@ -92,7 +92,7 @@ export const CommunityFeedPage: React.FC = () => {
       if (!Array.isArray(data.posts)) throw new Error("Feed data is not in the expected format");
       setFeed(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The community feed could not be loaded");
+      setError("Check your connection and try again.");
     } finally {
       setLoading(false);
     }

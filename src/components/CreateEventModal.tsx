@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { doc, setDoc } from "firebase/firestore";
 import { CategoryType, Course, Event } from "../types";
 import { useAuth } from "../context/AuthContext";
-import { db, handleFirestoreError, OperationType } from "../lib/firebase";
+import { db, handleFirestoreError, OperationType, actionMessage } from "../lib/firebase";
 import { X, Calendar, MapPin, Tag, AlignLeft, ShieldCheck, Layers, Wand2 } from "lucide-react";
 
 interface CreateEventModalProps {
@@ -132,7 +132,7 @@ export const CreateEventModal: React.FC<CreateEventModalProps> = ({
       onClose();
     } catch (err) {
       console.error("Error creating event:", err);
-      setErrorMsg(err instanceof Error ? err.message : "Failed to create event. Admin privileges are required.");
+      setErrorMsg(actionMessage(err));
       setSubmitting(false);
     }
   };
@@ -145,7 +145,7 @@ export const CreateEventModal: React.FC<CreateEventModalProps> = ({
             <div className="p-2 bg-amber-500/20 text-amber-400 rounded-lg"><ShieldCheck className="w-5 h-5" /></div>
             <div>
               <h3 className="text-lg font-bold text-white">Create Club Event</h3>
-              <p className="text-xs text-amber-300">Admin publish to Firestore events calendar</p>
+              <p className="text-xs text-amber-300">This adds a calendar listing. League check-in is separate.</p>
             </div>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition"><X className="w-5 h-5" /></button>
@@ -203,7 +203,7 @@ export const CreateEventModal: React.FC<CreateEventModalProps> = ({
 
           <label className="block text-xs text-slate-300">
             Event quicklink (optional HTTPS URL)
-            <input type="url" maxLength={2048} value={officialUrl} onChange={(e) => setOfficialUrl(e.target.value)} placeholder="https://example.com/udisc/sample-event" className="mt-1 w-full rounded border border-slate-700 bg-slate-800 p-3 text-white" />
+            <input type="url" maxLength={2048} value={officialUrl} onChange={(e) => setOfficialUrl(e.target.value)} placeholder="https://udisc.com/…" className="mt-1 w-full rounded border border-slate-700 bg-slate-800 p-3 text-white" />
           </label>
           <div className="pt-2 flex items-center justify-end gap-3">
             <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white transition">Cancel</button>

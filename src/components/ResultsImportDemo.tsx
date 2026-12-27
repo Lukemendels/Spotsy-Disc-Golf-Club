@@ -1,13 +1,20 @@
+import { actionMessage } from '../lib/firebase';
 import React, { useState } from 'react';
 import readXlsxFile, { readSheetNames } from 'read-excel-file';
+import { playerLabel } from '../lib/playerLabel';
 import { useAuth } from '../context/AuthContext';
-import { DEMO_EVENT_ID, parseResultRows, reconcile, type ResultRow, SAMPLE_ROWS } from '../lib/memberDemo';
+import { DEMO_EVENT_ID, parseResultRows, reconcile, type ResultRow } from '../lib/memberDemo';
 import {
   commitFirestoreResults,
   defaultLeagueState,
   saveReviewedHandleAlias,
   type FirestoreLeagueSnapshot,
 } from '../lib/leagueFirestore';
+
+function scoreLabel(row: { scoreSource: string; score: number }) {
+  if (!/relative/i.test(row.scoreSource)) return row.score + ' strokes';
+  return row.score === 0 ? 'Even' : row.score > 0 ? '+' + row.score : String(row.score);
+}
 
 export function ResultsImportDemo({ snapshot }: { snapshot: FirestoreLeagueSnapshot | null }) {
   const { user, isAdmin } = useAuth();
@@ -23,6 +30,7 @@ export function ResultsImportDemo({ snapshot }: { snapshot: FirestoreLeagueSnaps
 
   const state = snapshot.state;
   const rawMembers = snapshot.rawMembers;
+  const label = (id: string) => playerLabel(rawMembers, id);
   const leagueState = snapshot.leagueState || defaultLeagueState(DEMO_EVENT_ID);
   const preview = reconcile(state, rows, choices);
   const attendance = state.attendance.filter((a) => a.eventId === DEMO_EVENT_ID);
@@ -33,10 +41,10 @@ export function ResultsImportDemo({ snapshot }: { snapshot: FirestoreLeagueSnaps
       setRows(parseResultRows(data));
       setChoices({});
       setFilename(name);
-      setNotice('Preview only. Review exceptions before saving.');
+      setNotice('');
     } catch (error) {
       setRows([]);
-      setNotice((error as Error).message);
+      setNotice(actionMessage(error));
     }
   }
 
@@ -46,7 +54,7 @@ export function ResultsImportDemo({ snapshot }: { snapshot: FirestoreLeagueSnaps
       load(await readXlsxFile(file, { sheet }), file.name + ' / ' + sheet);
     } catch (error) {
       setRows([]);
-      setNotice('Cannot read this XLSX: ' + (error as Error).message);
+      setNotice('Couldn’t open that sheet. Choose another sheet or export the scores again.');
     } finally {
       setBusy(false);
     }
@@ -69,7 +77,7 @@ export function ResultsImportDemo({ snapshot }: { snapshot: FirestoreLeagueSnaps
       if (names.length) await loadSheet(file, names[0]);
       else setNotice('Workbook has no worksheets');
     } catch (error) {
-      setNotice('Cannot read workbook: ' + (error as Error).message);
+      setNotice('Couldn’t open that file. Choose the original Excel export from UDisc.');
     } finally {
       setBusy(false);
     }
@@ -87,13 +95,14 @@ export function ResultsImportDemo({ snapshot }: { snapshot: FirestoreLeagueSnaps
         filename,
         importedByUid: user.uid,
       });
+      setRows([]);
+      setWorkbook(undefined);
+      setSheets([]);
       setNotice(
-        outcome.repeated
-          ? 'Already imported: no duplicate results or batch added.'
-          : 'Reviewed results saved to Firestore. Tag handoff below is a policy preview; no payment was made.',
+        outcome.repeated ? 'These scores are already saved.' : 'Review both sets of tags before handing them out.',
       );
     } catch (error) {
-      setNotice((error as Error).message);
+      setNotice(actionMessage(error));
     } finally {
       setBusy(false);
     }
@@ -106,15 +115,24 @@ export function ResultsImportDemo({ snapshot }: { snapshot: FirestoreLeagueSnaps
     });
     const tags = entries.map((e) => e.tag).sort((a, b) => a - b);
     if (new Set(tags).size !== tags.length) {
-      return <p className="text-rose-700">Duplicate incoming tags. Correct roster before handoff.</p>;
+      return (
+        <p className="text-rose-700">
+          Two players brought the same tag number. Check their numbers before handing out tags.
+        </p>
+      );
     }
+    if (!entries.length) return <p className="text-sm">No tags entered.</p>;
     const ordered = entries.sort((a, b) => a.score - b.score || a.tag - b.tag);
     return (
       <ol className="space-y-2">
         {ordered.map((r, i) => (
           <li className="rounded-lg bg-white p-3" key={r.memberId}>
-            <strong>#{tags[i]} → {state.members.find((m) => m.id === r.memberId)?.name}</strong>
-            <span className="block text-xs text-slate-500">{r.memberId} • score {r.score} • incoming #{r.tag}</span>
+            <strong>
+              #{tags[i]} → {label(r.memberId)}
+            </strong>
+            <span className="block text-xs text-slate-500">
+              Brought #{r.tag} · Score {scoreLabel(r)}
+            </span>
           </li>
         ))}
       </ol>
@@ -124,103 +142,123 @@ export function ResultsImportDemo({ snapshot }: { snapshot: FirestoreLeagueSnaps
   return (
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
       <div>
-        <p className="text-xs font-bold uppercase text-teal-700">After round • organizer review</p>
-        <h2 className="text-xl font-extrabold">UDisc XLSX reconciliation</h2>
+        <p className="text-xs font-bold uppercase text-teal-700">After the round</p>
+        <h2 className="text-xl font-extrabold">League results</h2>
         <p className="mt-2 text-sm text-slate-600">
-          UDisc remains the score source. Import an official export manually: Name, Username, optional PDGA and a relative or total score. Exact username mappings suggest matches; names and PDGA never silently merge people.
+          Upload the Excel file from UDisc. Check each player against the roster, then save the scores to see who gets
+          each tag.
         </p>
       </div>
       <div className="flex flex-wrap gap-3">
-        <label className="rounded-lg border border-teal-300 bg-teal-50 p-3 text-sm font-bold">
-          Preview XLSX
+        <label className="max-w-full rounded-lg border border-teal-300 bg-teal-50 p-3 text-sm font-bold">
+          UDisc scores (.xlsx)
           <input
             aria-label="Upload UDisc XLSX"
             type="file"
             accept=".xlsx"
             disabled={busy}
             className="mt-2 block max-w-full text-xs"
-            onChange={(e) => void upload(e.target.files?.[0])}
+            onChange={(e) => {
+              void upload(e.target.files?.[0]);
+              e.target.value = '';
+            }}
           />
         </label>
-        <button
-          className="rounded-lg bg-slate-900 p-3 text-sm font-bold text-white"
-          onClick={() => {
-            setSheets([]);
-            setWorkbook(undefined);
-            load(SAMPLE_ROWS, 'Synthetic sample worksheet');
-          }}
-        >
-          Load synthetic sample
-        </button>
       </div>
       {sheets.length > 1 && (
         <label className="block text-sm">
           Worksheet
-          <select className="ml-2 rounded border p-2" onChange={(e) => workbook && void loadSheet(workbook, e.target.value)}>
-            {sheets.map((s) => <option key={s}>{s}</option>)}
+          <select
+            className="ml-2 rounded border p-2"
+            onChange={(e) => workbook && void loadSheet(workbook, e.target.value)}
+          >
+            {sheets.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
           </select>
         </label>
       )}
-      {busy && <p role="status">Working…</p>}
+      {busy && <p role="status">Updating scores…</p>}
       {rows.length > 0 && (
         <>
-          <p className="text-sm font-bold">Preview: {filename} • {rows.length} rows</p>
+          <p className="text-sm font-bold">
+            {rows.length} scores to review · {filename}
+          </p>
           <div className="space-y-3">
             {preview.resolved.map((r, i) => {
-              const matchedMapping = r.row.username ? state.mappings.find((m) => m.username === r.row.username) : undefined;
+              const matchedMapping = r.row.username
+                ? state.mappings.find((m) => m.username === r.row.username)
+                : undefined;
               const isSelfEntered =
                 Boolean(r.memberId && r.memberId !== 'exclude') &&
                 matchedMapping?.memberId === r.memberId &&
                 matchedMapping?.reviewedAt === 'member profile entry';
               return (
-              <div key={i} className={'rounded-xl border p-3 ' + (r.issue ? 'border-amber-300 bg-amber-50' : isSelfEntered ? 'border-amber-200 bg-amber-50/60' : 'border-green-200 bg-green-50')}>
-                <p className="text-sm font-bold">
-                  {r.row.name} • {r.row.username || 'no username'} • score {r.row.error ? 'invalid' : r.row.score} ({r.row.scoreSource})
-                </p>
-                <p className="text-xs">
-                  PDGA {r.row.pdga || 'not supplied'} • {r.issue || (r.memberId === 'exclude' ? 'Explicitly excluded from this event' : 'Matched to ' + r.memberId)}
-                  {!r.issue && isSelfEntered && (
-                    <span className="font-semibold text-amber-800"> · Self-entered handle — verify before saving</span>
-                  )}
-                </p>
-                <label className="mt-2 block text-xs">
-                  Organizer review
-                  <select
-                    aria-label={'Match row ' + (i + 1)}
-                    className="mt-1 w-full rounded-lg border bg-white p-2 text-sm"
-                    value={r.memberId}
-                    onChange={(e) => setChoices({ ...choices, [i]: e.target.value })}
-                  >
-                    <option value="">Pending match</option>
-                    {attendance.map((a) => (
-                      <option key={a.id} value={a.memberId}>
-                        {state.members.find((m) => m.id === a.memberId)?.name} • {a.memberId}
-                      </option>
-                    ))}
-                    <option value="exclude">Exclude — not an attendee / duplicate export</option>
-                  </select>
-                </label>
-                {choices[i] && choices[i] !== 'exclude' && !r.issue && r.row.username && !state.mappings.some((m) => m.username === r.row.username) && (
-                  <button
-                    className="mt-2 text-xs font-bold underline"
-                    onClick={() => {
-                      const target = rawMembers.find((m) => m.id === choices[i]);
-                      if (!target) return;
-                      void saveReviewedHandleAlias({ username: r.row.username, member: target })
-                        .then(() => setNotice('Reviewed handle saved as an alias in Firestore.'))
-                        .catch((err) => setNotice((err as Error).message));
-                    }}
-                  >
-                    Save reviewed changed-handle mapping
-                  </button>
-                )}
-              </div>
+                <div
+                  key={i}
+                  className={
+                    'rounded-xl border p-3 ' +
+                    (r.issue
+                      ? 'border-amber-300 bg-amber-50'
+                      : isSelfEntered
+                        ? 'border-amber-200 bg-amber-50/60'
+                        : 'border-green-200 bg-green-50')
+                  }
+                >
+                  <p className="text-sm font-bold">
+                    {r.row.name} • {r.row.username || 'no username'} • score{' '}
+                    {r.row.error ? 'invalid' : scoreLabel(r.row)}
+                  </p>
+                  <p className="text-xs">
+                    PDGA {r.row.pdga || 'not supplied'} •{' '}
+                    {r.issue || (r.memberId === 'exclude' ? 'Skipped' : 'Matched to ' + label(r.memberId))}
+                    {!r.issue && isSelfEntered && (
+                      <span className="font-semibold text-amber-800"> · Confirm this username with the player</span>
+                    )}
+                  </p>
+                  <label className="mt-2 block text-xs">
+                    Checked-in player
+                    <select
+                      aria-label={'Match row ' + (i + 1)}
+                      className="mt-1 w-full rounded-lg border bg-white p-2 text-sm"
+                      value={r.memberId}
+                      onChange={(e) => setChoices({ ...choices, [i]: e.target.value })}
+                    >
+                      <option value="">Pending match</option>
+                      {attendance.map((a) => (
+                        <option key={a.id} value={a.memberId}>
+                          {label(a.memberId)}
+                        </option>
+                      ))}
+                      <option value="exclude">Exclude — not an attendee / duplicate export</option>
+                    </select>
+                  </label>
+                  {choices[i] &&
+                    choices[i] !== 'exclude' &&
+                    !r.issue &&
+                    r.row.username &&
+                    !state.mappings.some((m) => m.username === r.row.username) && (
+                      <button
+                        className="mt-2 text-xs font-bold underline"
+                        onClick={() => {
+                          const target = rawMembers.find((m) => m.id === choices[i]);
+                          if (!target) return;
+                          void saveReviewedHandleAlias({ username: r.row.username, member: target })
+                            .then(() => setNotice('We’ll recognize that UDisc username next time.'))
+                            .catch((err) => setNotice(actionMessage(err)));
+                        }}
+                      >
+                        Remember this UDisc username
+                      </button>
+                    )}
+                </div>
               );
             })}
           </div>
           {!!preview.missing.length && (
             <p className="rounded-lg bg-amber-50 p-3 text-sm">
-              Missing attendees: {preview.missing.map((a) => state.members.find((m) => m.id === a.memberId)?.name + ' (' + a.memberId + ')').join(', ')}. Import their result or correct attendance; settlement stays blocked.
+              Still missing scores for {preview.missing.map((a) => label(a.memberId)).join(', ')}. Check the file and
+              roster before saving.
             </p>
           )}
           <button
@@ -228,42 +266,65 @@ export function ResultsImportDemo({ snapshot }: { snapshot: FirestoreLeagueSnaps
             onClick={() => void commit()}
             className="rounded-lg bg-teal-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-40"
           >
-            Save reviewed import
+            Save results
           </button>
         </>
       )}
-      {notice && <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">{notice}</p>}
+      {notice && (
+        <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
+          {notice}
+        </p>
+      )}
       <p className="text-xs text-slate-500">
-        {state.imports.length} Firestore import batch(es) • {results.length} event results. Identical re-imports do nothing; corrected exports replace this event's results after review.
+        {!!results.length && (
+          <>
+            {results.length} {results.length === 1 ? 'score' : 'scores'} saved. A corrected file replaces these scores
+            after review.
+          </>
+        )}
       </p>
       {state.resultsReviewRequired && (
         <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-          Attendance changed. Saved scores and import history are preserved; reconcile the current roster before using tag or ace previews.
+          The roster changed. Match the scores again before handing out tags.
         </p>
       )}
       {!!results.length && !state.resultsReviewRequired && (
         <div className="space-y-4 rounded-xl bg-slate-50 p-4">
-          <h3 className="font-extrabold">Bag-tag handoff preview</h3>
+          <div className="space-y-1 rounded-lg bg-white p-3">
+            <h3 className="font-bold">Ace pot</h3>
+            {!results.some((r) => r.aceHoles.length) && <p className="text-sm">No aces found in the file.</p>}
+            {results
+              .filter((r) => r.aceHoles.length)
+              .map((r) => {
+                const a = attendance.find((row) => row.memberId === r.memberId);
+                const paid = state.payments.find((p) => p.attendanceId === a?.id)?.aceConfirmed;
+                return (
+                  <p className="text-sm" key={r.memberId}>
+                    {label(r.memberId)} · {r.aceHoles.map((h) => h.replace(/^hole/, 'Hole ')).join(', ')} ·{' '}
+                    {paid ? 'Entry paid' : 'Payment unconfirmed'}
+                  </p>
+                );
+              })}
+            <p className="text-xs">
+              Verify the scorecard and payment before awarding the pot. Aces only appear if the file includes hole
+              scores.
+            </p>
+          </div>
+          <h3 className="font-extrabold">Bag tag handoff</h3>
           <p className="text-xs text-slate-600">
-            Existing prototype policy: lower score gets lower incoming tag, independently for each pool; equal scores use incoming tag. Leadership must approve the policy before real use.
+            Suggested order by score. For ties, the lower incoming tag wins. Check the club’s tiebreaker before
+            handing out tags.
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div><h4 className="mb-2 font-bold">Spotsy</h4>{tagPool('spotsyTag')}</div>
-            <div><h4 className="mb-2 font-bold">Stafford</h4>{tagPool('staffordTag')}</div>
+            <div>
+              <h4 className="mb-2 font-bold">Spotsy</h4>
+              {tagPool('spotsyTag')}
+            </div>
+            <div>
+              <h4 className="mb-2 font-bold">Stafford</h4>
+              {tagPool('staffordTag')}
+            </div>
           </div>
-          <h3 className="font-bold">Ace review • no money moves</h3>
-          {results.filter((r) => r.aceHoles.length).map((r) => {
-            const a = attendance.find((row) => row.memberId === r.memberId);
-            const paid = state.payments.find((p) => p.attendanceId === a?.id)?.aceConfirmed;
-            return (
-              <p className="text-sm" key={r.memberId}>
-                {r.name} ({r.memberId}): {r.aceHoles.join(', ')} • {paid ? 'staff confirmed entry' : 'payment not confirmed'}
-              </p>
-            );
-          })}
-          <p className="text-xs">
-            If hole-by-hole scores are absent, ace detection is unavailable. No payout or carry-forward is asserted.
-          </p>
         </div>
       )}
     </section>

@@ -170,11 +170,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setShowBrowserFallback(true);
         setAuthError(
           code === 'auth/unauthorized-domain'
-            ? 'This domain is not yet authorized for Google Sign-In. Open the live site or wait a minute and retry.'
+            ? 'Sign-in is unavailable here. Open the club website or ask the organizer.'
             : 'Google Sign-In popup was blocked or closed. Open this page in a browser tab to sign in.',
         );
       } else {
-        setAuthError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
+        setAuthError('Couldn’t sign in. Please try again or check in at the table.');
       }
       return null;
     }
