@@ -1,69 +1,815 @@
 rules_version = '2';
+
+// Assumed Data Model (database: spotsy-disc-golf-db, project: omega-synapse-v4flp):
+// - users/{userId}: uid, displayName, preferredCourse, experienceLevel, role, createdAt, updatedAt (PII-free)
+// - users_private/{userId}: uid, email, updatedAt (owner-only verified email)
+// - events/{eventId}: title, category, courseId, layout, startDateTime, description, isOfficial, isDemo, officialUrl, createdBy, createdAt
+// - rounds/{roundId}: courseId, layout, teeTime, organizerId, organizerName, maxCapacity (2..6), participantIds (unique list), participantNames (map), pace, isBeginnerFriendly, notes, status, createdAt
+// - rounds/{roundId}/messages/{messageId}: senderId, senderName, text, createdAt
+// - beginnerSignups/{signupId}: uid, name, email, experience, interest, createdAt (doc ID == user UID, verified Google email)
+// - announcementSubscriptions/{subId}: uid, email, createdAt (doc ID == user UID, verified Google email)
+// - leagueMembers/{memberId}: id, authUid, name, pdga, udiscUsername, profileComplete, guest, createdAt, updatedAt (PII-free)
+// - leagueMemberByUid/{uid}: uid, memberId, createdAt (1:1 uniqueness lock preventing duplicate member docs after guest claim)
+// - pendingClaimByUid/{uid}: uid, claimId, createdAt (1:1 lock enforcing at most one pending guest account claim per user)
+// - guestClaimsDir/{memberId}: id, name, claimable, updatedAt (minimal PII-free directory of unclaimed guests; no PDGA or UDisc handle)
+// - udiscMappings/{usernameKey}: username, memberId, ownerUid, active, reviewedAt
+// - leagueState/{eventId}: eventId, locked, resultsReviewRequired, published, hasResults, updatedAt (no cardsJson)
+// - leagueCards/{eventId}: eventId, cardsJson, updatedAt (admin-only draft/finalized card assignments)
+// - leagueAttendance/{attendanceId}: id (eventId__memberId), eventId, memberId, ownerUid, memberName, division, spotsyTag (0..9999), staffordTag (0..9999), aceRequested, checkedInAt
+// - leaguePayments/{attendanceId}: attendanceId, eventId, ownerUid, aceConfirmed, confirmedBy, updatedAt
+// - accountClaims/{claimId}: id (uid__memberId), authId, requesterName, memberId, status, createdAt, reviewedAt
+// - leagueResults/{resultId}: eventId, memberId, importId, username, name, pdga, score (-100..500), scoreSource, aceHoles (list <= 36)
+// - leagueImports/{importId}: id, eventId, filename, importedAt, importedBy
+//
+// Access Matrix:
+// - Single bootstrapped admin: request.auth.token.email == 'lukemendelsohn@gmail.com' && request.auth.token.email_verified == true
+// - users: get=owner/admin; list=admin; create=owner(role=='user' or admin); update=owner(role immutable) or admin; delete=owner or admin
+// - users_private: get=owner/admin; list=admin; create/update=owner(email verified & matches token email); delete=owner or admin
+// - events: get/list=auth; create/update/delete=admin
+// - rounds: get/list=auth; create=auth(organizerId==uid, solo open, displayName verified); update=organizer/admin(details/capacity-consistent status) or peer join/leave(non-organizer); delete=admin
+// - rounds/{roundId}/messages: get/list=admin or participant; create=participant(senderName==participantNames[uid]) or non-participant admin(displayName verified) on active round; update=none; delete=admin or sender on active round
+// - beginnerSignups: get=owner/admin; list=admin; create/update=owner(doc ID==uid, verified Google email, enum experience/interest); delete=owner/admin
+// - announcementSubscriptions: get=owner/admin; list=admin; create/update=owner(doc ID==uid, verified Google email); delete=owner/admin
+// - leagueMembers: get/list=admin or own; create=admin or owner(id==uid, guest==false, atomic leagueMemberByUid lock, new handle mapped active==true); update=admin or owner(authUid/guest immutable, deletes prior active self-entered udiscMapping on handle change, new handle mapped active==true); delete=admin
+// - leagueMemberByUid: get=owner/admin; list=admin; create=admin or owner(atomic with leagueMembers); update/delete=admin
+// - pendingClaimByUid: get=owner/admin; list=admin; create=owner(atomic with pending accountClaims); update=none; delete=admin(when linked claim is resolved/deleted)
+// - guestClaimsDir: get/list=admin or auth(claimable==true); create/update/delete=admin
+// - udiscMappings: get/list=admin or owner; create=admin or owner(atomic with leagueMembers, active==true, username==member.udiscUsername, reviewedAt=='member profile entry'); update=admin or owner(idempotent no-op only on current active 'member profile entry' handle); delete=admin or owner(only active 'member profile entry', member handle changed/cleared)
+// - leagueState: get/list=auth; create/update/delete=admin
+// - leagueCards: get/list/create/update/delete=admin
+// - leagueAttendance: get/list=admin or owner; create=admin or owner(member complete, leagueState exists & unlocked & !hasResults, memberName matches profile, deterministic ID); update=admin or owner(unlocked & !hasResults, memberName matches profile); delete=admin
+// - leaguePayments: get/list=admin or owner; create/update/delete=admin (confirmedBy==uid on create, parent leagueAttendance exists with matching eventId and ownerUid on create/update, confirmedBy immutable on update)
+// - accountClaims: get/list=admin or requester; create=auth(pending, guest+unclaimed member, deterministic uid__memberId, requesterName verified, atomic pendingClaimByUid lock); update=admin(pending->approved/rejected only, reviewedAt non-empty, deletes pendingClaimByUid lock); delete=admin(clears pendingClaimByUid lock if pending)
+// - leagueResults: get/list/create/update/delete=admin (deterministic eventId__memberId ID, importId must exist in leagueImports with matching eventId)
+// - leagueImports: get/list/create/update/delete=admin (importedBy==uid on create, immutable on update)
+
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // Helper functions
-    function isSignedIn() {
+    function isAuthenticated() {
       return request.auth != null;
     }
-    
+
     function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
-    }
-    
-    function isClubAdmin() {
-      return isSignedIn() && 
-        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'club_admin' ||
-         request.auth.token.email == 'lukemendelsohn@gmail.com');
+      return isAuthenticated() && request.auth.uid == userId;
     }
 
-    // Events
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'lukemendelsohn@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() <= maxLen && val.trim().size() > 0;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isIsoTimestampString(val) {
+      return val is string
+        && val.size() >= 19
+        && val.size() <= 40
+        && val.matches("^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$");
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() <= 320
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+    }
+
+    function isValidHttpsUrl(url) {
+      return url is string
+        && url.size() <= 2048
+        && url.matches("^https://[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}([/?#].*)?$");
+    }
+
+    function isValidPdga(pdga) {
+      return pdga == '' || (pdga is string && pdga.size() <= 10 && pdga.matches("^[0-9]+$"));
+    }
+
+    function isValidUdiscHandle(val) {
+      return val is string
+        && val.size() > 0
+        && val.size() <= 100
+        && val == val.trim()
+        && val.trim().size() > 0
+        && val.matches('^[^/\\r\\n]*$')
+        && val != '.'
+        && val != '..'
+        && !(val.size() >= 4 && val[0:2] == '__' && val[val.size() - 2:val.size()] == '__');
+    }
+
+    function isValidDivision(div) {
+      return div in ['MA4', 'MA3', 'MA2', 'MA1', 'MPO', 'FA4', 'FA3', 'FA2', 'FA1', 'FPO'];
+    }
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function matchesUserDisplayName(name) {
+      return exists(userPath(request.auth.uid))
+        && name == get(userPath(request.auth.uid)).data.displayName;
+    }
+
+    function roundPath(roundId) {
+      return /databases/$(database)/documents/rounds/$(roundId);
+    }
+
+    function roundExists(roundId) {
+      return exists(roundPath(roundId));
+    }
+
+    function isRoundParticipant(roundId) {
+      return roundExists(roundId) && request.auth.uid in get(roundPath(roundId)).data.participantIds;
+    }
+
+    function isRoundActive(roundId) {
+      return roundExists(roundId) && get(roundPath(roundId)).data.status in ['open', 'full'];
+    }
+
+    function leagueStatePath(eventId) {
+      return /databases/$(database)/documents/leagueState/$(eventId);
+    }
+
+    function canMemberModifyAttendance(eventId) {
+      return exists(leagueStatePath(eventId))
+        && get(leagueStatePath(eventId)).data.locked == false
+        && get(leagueStatePath(eventId)).data.hasResults == false;
+    }
+
+    function memberPath(memberId) {
+      return /databases/$(database)/documents/leagueMembers/$(memberId);
+    }
+
+    function memberLockPath(uid) {
+      return /databases/$(database)/documents/leagueMemberByUid/$(uid);
+    }
+
+    function udiscMappingPath(username) {
+      return /databases/$(database)/documents/udiscMappings/$(username);
+    }
+
+    function pendingClaimPath(uid) {
+      return /databases/$(database)/documents/pendingClaimByUid/$(uid);
+    }
+
+    function claimPath(claimId) {
+      return /databases/$(database)/documents/accountClaims/$(claimId);
+    }
+
+    function memberReadyForCheckIn(memberId) {
+      return exists(memberPath(memberId))
+        && get(memberPath(memberId)).data.authUid == request.auth.uid
+        && get(memberPath(memberId)).data.profileComplete == true;
+    }
+
+    function memberIsUnclaimedGuest(memberId) {
+      return exists(memberPath(memberId))
+        && get(memberPath(memberId)).data.guest == true
+        && get(memberPath(memberId)).data.authUid == '';
+    }
+
+    function isValidUser(data, userId) {
+      let fields = ['uid', 'displayName', 'preferredCourse', 'experienceLevel', 'role', 'createdAt', 'updatedAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.uid == userId
+        && isNonEmptyString(data.displayName, 100)
+        && isBoundedString(data.preferredCourse, 100)
+        && data.experienceLevel in ['Novice', 'Intermediate', 'Advanced', 'Pro']
+        && data.role in ['user', 'moderator', 'club_admin']
+        && isIsoTimestampString(data.createdAt)
+        && isIsoTimestampString(data.updatedAt);
+    }
+
+    function isValidUserPrivate(data, userId) {
+      let fields = ['uid', 'email', 'updatedAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.uid == userId
+        && isValidEmail(data.email)
+        && isIsoTimestampString(data.updatedAt);
+    }
+
+    function isValidEvent(data) {
+      let fields = ['title', 'category', 'courseId', 'layout', 'startDateTime', 'description', 'isOfficial', 'isDemo', 'officialUrl', 'createdBy', 'createdAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && isNonEmptyString(data.title, 160)
+        && data.category in ['League', 'Tournament', 'Beginner', 'Meeting', 'Workday', 'Closure']
+        && isNonEmptyString(data.courseId, 100)
+        && isBoundedString(data.layout, 120)
+        && isIsoTimestampString(data.startDateTime)
+        && isNonEmptyString(data.description, 2000)
+        && data.isOfficial is bool
+        && data.isDemo is bool
+        && (data.officialUrl == '' || isValidHttpsUrl(data.officialUrl))
+        && isNonEmptyString(data.createdBy, 128)
+        && isIsoTimestampString(data.createdAt);
+    }
+
+    function isValidRound(data) {
+      let fields = ['courseId', 'layout', 'teeTime', 'organizerId', 'organizerName', 'maxCapacity', 'participantIds', 'participantNames', 'pace', 'isBeginnerFriendly', 'notes', 'status', 'createdAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && isNonEmptyString(data.courseId, 100)
+        && isBoundedString(data.layout, 120)
+        && isIsoTimestampString(data.teeTime)
+        && isNonEmptyString(data.organizerId, 128)
+        && isNonEmptyString(data.organizerName, 100)
+        && data.maxCapacity is int
+        && data.maxCapacity >= 2
+        && data.maxCapacity <= 6
+        && data.participantIds is list
+        && data.participantIds.size() <= data.maxCapacity
+        && data.participantIds.toSet().size() == data.participantIds.size()
+        && data.participantNames is map
+        && data.participantNames.size() <= 6
+        && data.participantNames.size() == data.participantIds.size()
+        && data.participantNames.keys().hasAll(data.participantIds)
+        && data.pace in ['Relaxed', 'Standard', 'Fast']
+        && data.isBeginnerFriendly is bool
+        && isBoundedString(data.notes, 1000)
+        && data.status in ['open', 'full', 'cancelled', 'completed']
+        && isIsoTimestampString(data.createdAt);
+    }
+
+    function isValidMessage(data) {
+      let fields = ['senderId', 'senderName', 'text', 'createdAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && isNonEmptyString(data.senderId, 128)
+        && isNonEmptyString(data.senderName, 100)
+        && isNonEmptyString(data.text, 1000)
+        && isIsoTimestampString(data.createdAt);
+    }
+
+    function isValidBeginnerSignup(data, signupId) {
+      let fields = ['uid', 'name', 'email', 'experience', 'interest', 'createdAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.uid == signupId
+        && isNonEmptyString(data.name, 120)
+        && isValidEmail(data.email)
+        && data.experience in ['Brand New / First Time', 'Played a few times with friends', 'Regular casual player looking for advice']
+        && data.interest in ['Looking for beginner clinic & disc loaner info', 'Want a casual round buddy to show me Loriella', 'Interested in joining MA4 / Novice league']
+        && isIsoTimestampString(data.createdAt);
+    }
+
+    function isValidSubscription(data, subId) {
+      let fields = ['uid', 'email', 'createdAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.uid == subId
+        && isValidEmail(data.email)
+        && isIsoTimestampString(data.createdAt);
+    }
+
+    function isValidLeagueMember(data, memberId) {
+      let fields = ['id', 'authUid', 'name', 'pdga', 'udiscUsername', 'profileComplete', 'guest', 'createdAt', 'updatedAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.id == memberId
+        && isNonEmptyString(data.id, 128)
+        && isBoundedString(data.authUid, 128)
+        && isNonEmptyString(data.name, 100)
+        && isValidPdga(data.pdga)
+        && (data.udiscUsername == '' || isValidUdiscHandle(data.udiscUsername))
+        && data.profileComplete is bool
+        && data.guest is bool
+        && isIsoTimestampString(data.createdAt)
+        && isIsoTimestampString(data.updatedAt);
+    }
+
+    function isValidLeagueMemberByUid(data, uid) {
+      let fields = ['uid', 'memberId', 'createdAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.uid == uid
+        && isNonEmptyString(data.memberId, 128)
+        && isIsoTimestampString(data.createdAt);
+    }
+
+    function isValidPendingClaimByUid(data, uid) {
+      let fields = ['uid', 'claimId', 'createdAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.uid == uid
+        && isNonEmptyString(data.claimId, 260)
+        && isIsoTimestampString(data.createdAt);
+    }
+
+    function isValidGuestClaimsDir(data, memberId) {
+      let fields = ['id', 'name', 'claimable', 'updatedAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.id == memberId
+        && isNonEmptyString(data.name, 100)
+        && data.claimable is bool
+        && isIsoTimestampString(data.updatedAt);
+    }
+
+    function isValidUdiscMapping(data, usernameKey) {
+      let fields = ['username', 'memberId', 'ownerUid', 'active', 'reviewedAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.username == usernameKey
+        && isValidUdiscHandle(data.username)
+        && isNonEmptyString(data.memberId, 128)
+        && isBoundedString(data.ownerUid, 128)
+        && data.active is bool
+        && isNonEmptyString(data.reviewedAt, 64);
+    }
+
+    function isValidLeagueState(data, eventId) {
+      let fields = ['eventId', 'locked', 'resultsReviewRequired', 'published', 'hasResults', 'updatedAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.eventId == eventId
+        && isNonEmptyString(data.eventId, 100)
+        && data.locked is bool
+        && data.resultsReviewRequired is bool
+        && data.published is bool
+        && data.hasResults is bool
+        && isIsoTimestampString(data.updatedAt);
+    }
+
+    function isValidLeagueCards(data, eventId) {
+      let fields = ['eventId', 'cardsJson', 'updatedAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.eventId == eventId
+        && isNonEmptyString(data.eventId, 100)
+        && isBoundedString(data.cardsJson, 50000)
+        && isIsoTimestampString(data.updatedAt);
+    }
+
+    function isValidAttendance(data, attendanceId) {
+      let fields = ['id', 'eventId', 'memberId', 'ownerUid', 'memberName', 'division', 'spotsyTag', 'staffordTag', 'aceRequested', 'checkedInAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.id == attendanceId
+        && isNonEmptyString(data.id, 240)
+        && isNonEmptyString(data.eventId, 100)
+        && isNonEmptyString(data.memberId, 128)
+        && isBoundedString(data.ownerUid, 128)
+        && isNonEmptyString(data.memberName, 100)
+        && isValidDivision(data.division)
+        && data.spotsyTag is int
+        && data.spotsyTag >= 0
+        && data.spotsyTag <= 9999
+        && data.staffordTag is int
+        && data.staffordTag >= 0
+        && data.staffordTag <= 9999
+        && data.aceRequested is bool
+        && isIsoTimestampString(data.checkedInAt);
+    }
+
+    function isValidPayment(data, attendanceId) {
+      let fields = ['attendanceId', 'eventId', 'ownerUid', 'aceConfirmed', 'confirmedBy', 'updatedAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.attendanceId == attendanceId
+        && isNonEmptyString(data.attendanceId, 240)
+        && isNonEmptyString(data.eventId, 100)
+        && isBoundedString(data.ownerUid, 128)
+        && data.aceConfirmed is bool
+        && isNonEmptyString(data.confirmedBy, 128)
+        && isIsoTimestampString(data.updatedAt);
+    }
+
+    function isValidClaim(data, claimId) {
+      let fields = ['id', 'authId', 'requesterName', 'memberId', 'status', 'createdAt', 'reviewedAt'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.id == claimId
+        && isNonEmptyString(data.id, 260)
+        && isNonEmptyString(data.authId, 128)
+        && isNonEmptyString(data.requesterName, 100)
+        && isNonEmptyString(data.memberId, 128)
+        && data.status in ['pending', 'approved', 'rejected']
+        && isIsoTimestampString(data.createdAt)
+        && (data.reviewedAt == '' || isIsoTimestampString(data.reviewedAt));
+    }
+
+    function isValidResult(data) {
+      let fields = ['eventId', 'memberId', 'importId', 'username', 'name', 'pdga', 'score', 'scoreSource', 'aceHoles'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && isNonEmptyString(data.eventId, 100)
+        && isNonEmptyString(data.memberId, 128)
+        && isNonEmptyString(data.importId, 128)
+        && isBoundedString(data.username, 100)
+        && isNonEmptyString(data.name, 100)
+        && isValidPdga(data.pdga)
+        && data.score is number
+        && data.score >= -100
+        && data.score <= 500
+        && isNonEmptyString(data.scoreSource, 80)
+        && data.aceHoles is list
+        && data.aceHoles.size() <= 36;
+    }
+
+    function isValidImport(data, importId) {
+      let fields = ['id', 'eventId', 'filename', 'importedAt', 'importedBy'];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.id == importId
+        && isNonEmptyString(data.id, 128)
+        && isNonEmptyString(data.eventId, 100)
+        && isNonEmptyString(data.filename, 240)
+        && isIsoTimestampString(data.importedAt)
+        && isNonEmptyString(data.importedBy, 128);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(userId)
+        && isValidUser(request.resource.data, userId)
+        && (request.resource.data.role == 'user' || isAdmin());
+      allow update: if isValidUser(request.resource.data, userId)
+        && areImmutableFieldsUnchanged(['uid', 'createdAt'])
+        && ((isOwner(userId) && areImmutableFieldsUnchanged(['role'])) || isAdmin());
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    match /users_private/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(userId)
+        && request.auth.token.email_verified == true
+        && request.resource.data.email == request.auth.token.email
+        && isValidUserPrivate(request.resource.data, userId);
+      allow update: if isOwner(userId)
+        && request.auth.token.email_verified == true
+        && request.resource.data.email == request.auth.token.email
+        && areImmutableFieldsUnchanged(['uid'])
+        && isValidUserPrivate(request.resource.data, userId);
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
     match /events/{eventId} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow get, list: if isAuthenticated();
+      allow create: if isAdmin()
+        && isValidEvent(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isAdmin()
+        && isValidEvent(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdBy', 'createdAt']);
+      allow delete: if isAdmin();
     }
 
-    // Courses
-    match /courses/{courseId} {
-      allow read: if true;
-      allow write: if isSignedIn();
-    }
-
-    // Officers
-    match /officers/{officerId} {
-      allow read: if true;
-      allow write: if isSignedIn();
-    }
-
-    // Casual Rounds
     match /rounds/{roundId} {
-      allow read: if true;
-      allow create: if isSignedIn();
-      allow update, delete: if isSignedIn();
-      
-      // Messages subcollection
+      allow get, list: if isAuthenticated();
+      allow create: if isAuthenticated()
+        && isValidRound(request.resource.data)
+        && request.resource.data.organizerId == request.auth.uid
+        && matchesUserDisplayName(request.resource.data.organizerName)
+        && request.resource.data.participantIds == [request.auth.uid]
+        && request.resource.data.participantNames.keys().hasOnly([request.auth.uid])
+        && request.resource.data.participantNames.keys().hasAll([request.auth.uid])
+        && request.resource.data.participantNames[request.auth.uid] == request.resource.data.organizerName
+        && request.resource.data.status == 'open';
+      allow update: if isAuthenticated()
+        && isValidRound(request.resource.data)
+        && areImmutableFieldsUnchanged(['organizerId', 'organizerName', 'createdAt'])
+        && (
+          ((resource.data.organizerId == request.auth.uid || isAdmin())
+            && areImmutableFieldsUnchanged(['participantIds', 'participantNames'])
+            && (isAdmin() || resource.data.status in ['open', 'full'])
+            && ((request.resource.data.status == 'open' && request.resource.data.participantIds.size() < request.resource.data.maxCapacity)
+              || (request.resource.data.status == 'full' && request.resource.data.participantIds.size() == request.resource.data.maxCapacity)
+              || request.resource.data.status in ['completed', 'cancelled']))
+          || (resource.data.status == 'open'
+            && !(request.auth.uid in resource.data.participantIds)
+            && resource.data.participantIds.size() < resource.data.maxCapacity
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds', 'participantNames', 'status'])
+            && request.resource.data.participantIds.size() == resource.data.participantIds.size() + 1
+            && request.resource.data.participantIds.toSet() == resource.data.participantIds.toSet().union([request.auth.uid].toSet())
+            && request.resource.data.participantNames.diff(resource.data.participantNames).addedKeys().hasOnly([request.auth.uid])
+            && request.resource.data.participantNames.diff(resource.data.participantNames).addedKeys().size() == 1
+            && request.resource.data.participantNames.diff(resource.data.participantNames).removedKeys().size() == 0
+            && request.resource.data.participantNames.diff(resource.data.participantNames).changedKeys().size() == 0
+            && matchesUserDisplayName(request.resource.data.participantNames[request.auth.uid])
+            && ((request.resource.data.participantIds.size() == resource.data.maxCapacity && request.resource.data.status == 'full')
+              || (request.resource.data.participantIds.size() < resource.data.maxCapacity && request.resource.data.status == 'open')))
+          || ((request.auth.uid in resource.data.participantIds)
+            && request.auth.uid != resource.data.organizerId
+            && resource.data.status in ['open', 'full']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds', 'participantNames', 'status'])
+            && request.resource.data.participantIds.size() == resource.data.participantIds.size() - 1
+            && request.resource.data.participantIds.toSet() == resource.data.participantIds.toSet().difference([request.auth.uid].toSet())
+            && request.resource.data.participantNames.diff(resource.data.participantNames).removedKeys().hasOnly([request.auth.uid])
+            && request.resource.data.participantNames.diff(resource.data.participantNames).addedKeys().size() == 0
+            && request.resource.data.participantNames.diff(resource.data.participantNames).changedKeys().size() == 0
+            && request.resource.data.status == 'open')
+        );
+      allow delete: if isAdmin();
+
       match /messages/{messageId} {
-        allow read, write: if isSignedIn();
+        allow get, list: if isAdmin() || (isAuthenticated() && isRoundParticipant(roundId));
+        allow create: if isAuthenticated()
+          && isValidMessage(request.resource.data)
+          && request.resource.data.senderId == request.auth.uid
+          && isRoundActive(roundId)
+          && ((isRoundParticipant(roundId)
+              && request.resource.data.senderName == get(roundPath(roundId)).data.participantNames[request.auth.uid])
+            || (isAdmin()
+              && !isRoundParticipant(roundId)
+              && matchesUserDisplayName(request.resource.data.senderName)));
+        allow update: if false;
+        allow delete: if isAdmin()
+          || (isAuthenticated()
+            && resource.data.senderId == request.auth.uid
+            && isRoundActive(roundId));
       }
     }
 
-    // Users
-    match /users/{userId} {
-      allow read: if true;
-      allow create, update: if isSignedIn();
-      allow delete: if isClubAdmin();
-    }
-
-    // Beginner Signups
     match /beginnerSignups/{signupId} {
-      allow read: if isSignedIn();
-      allow create: if true;
+      allow get: if isOwner(signupId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(signupId)
+        && request.auth.token.email_verified == true
+        && request.resource.data.email == request.auth.token.email
+        && isValidBeginnerSignup(request.resource.data, signupId);
+      allow update: if isOwner(signupId)
+        && request.auth.token.email_verified == true
+        && request.resource.data.email == request.auth.token.email
+        && areImmutableFieldsUnchanged(['uid', 'createdAt'])
+        && isValidBeginnerSignup(request.resource.data, signupId);
+      allow delete: if isOwner(signupId) || isAdmin();
     }
 
-    // Newsletter / Announcement Subscriptions
     match /announcementSubscriptions/{subId} {
-      allow read: if isSignedIn();
-      allow create: if true;
+      allow get: if isOwner(subId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(subId)
+        && request.auth.token.email_verified == true
+        && request.resource.data.email == request.auth.token.email
+        && isValidSubscription(request.resource.data, subId);
+      allow update: if isOwner(subId)
+        && request.auth.token.email_verified == true
+        && request.resource.data.email == request.auth.token.email
+        && isValidSubscription(request.resource.data, subId)
+        && areImmutableFieldsUnchanged(['uid', 'createdAt']);
+      allow delete: if isOwner(subId) || isAdmin();
+    }
+
+    match /leagueMembers/{memberId} {
+      allow get: if isAdmin()
+        || (isAuthenticated() && resource != null && resource.data.authUid == request.auth.uid);
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.authUid == request.auth.uid);
+      allow create: if isValidLeagueMember(request.resource.data, memberId)
+        && (isAdmin()
+          || (isAuthenticated()
+            && memberId == request.auth.uid
+            && request.resource.data.authUid == request.auth.uid
+            && request.resource.data.guest == false
+            && !exists(memberLockPath(request.auth.uid))
+            && existsAfter(memberLockPath(request.auth.uid))
+            && getAfter(memberLockPath(request.auth.uid)).data.memberId == memberId
+            && (request.resource.data.udiscUsername == ''
+              || (existsAfter(udiscMappingPath(request.resource.data.udiscUsername))
+                && getAfter(udiscMappingPath(request.resource.data.udiscUsername)).data.ownerUid == request.auth.uid
+                && getAfter(udiscMappingPath(request.resource.data.udiscUsername)).data.memberId == memberId
+                && getAfter(udiscMappingPath(request.resource.data.udiscUsername)).data.active == true))));
+      allow update: if isValidLeagueMember(request.resource.data, memberId)
+        && areImmutableFieldsUnchanged(['id', 'createdAt'])
+        && (isAdmin()
+          || (isAuthenticated()
+            && resource.data.authUid == request.auth.uid
+            && areImmutableFieldsUnchanged(['authUid', 'guest'])
+            && (resource.data.udiscUsername == ''
+              || request.resource.data.udiscUsername == resource.data.udiscUsername
+              || !exists(udiscMappingPath(resource.data.udiscUsername))
+              || get(udiscMappingPath(resource.data.udiscUsername)).data.ownerUid != request.auth.uid
+              || get(udiscMappingPath(resource.data.udiscUsername)).data.reviewedAt != 'member profile entry'
+              || get(udiscMappingPath(resource.data.udiscUsername)).data.active == false
+              || !existsAfter(udiscMappingPath(resource.data.udiscUsername)))
+            && (request.resource.data.udiscUsername == ''
+              || request.resource.data.udiscUsername == resource.data.udiscUsername
+              || (existsAfter(udiscMappingPath(request.resource.data.udiscUsername))
+                && getAfter(udiscMappingPath(request.resource.data.udiscUsername)).data.ownerUid == request.auth.uid
+                && getAfter(udiscMappingPath(request.resource.data.udiscUsername)).data.memberId == memberId
+                && getAfter(udiscMappingPath(request.resource.data.udiscUsername)).data.active == true))));
+      allow delete: if isAdmin();
+    }
+
+    match /leagueMemberByUid/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidLeagueMemberByUid(request.resource.data, uid)
+        && (isAdmin()
+          || (isOwner(uid)
+            && request.resource.data.memberId == uid
+            && existsAfter(memberPath(uid))
+            && getAfter(memberPath(uid)).data.authUid == uid));
+      allow update: if isAdmin()
+        && isValidLeagueMemberByUid(request.resource.data, uid)
+        && areImmutableFieldsUnchanged(['uid']);
+      allow delete: if isAdmin();
+    }
+
+    match /pendingClaimByUid/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(uid)
+        && isValidPendingClaimByUid(request.resource.data, uid)
+        && existsAfter(claimPath(request.resource.data.claimId))
+        && getAfter(claimPath(request.resource.data.claimId)).data.authId == uid
+        && getAfter(claimPath(request.resource.data.claimId)).data.status == 'pending';
+      allow update: if false;
+      allow delete: if isAdmin()
+        && (!existsAfter(claimPath(resource.data.claimId))
+          || getAfter(claimPath(resource.data.claimId)).data.status != 'pending');
+    }
+
+    match /guestClaimsDir/{memberId} {
+      allow get: if isAdmin()
+        || (isAuthenticated() && resource != null && resource.data.claimable == true);
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.claimable == true);
+      allow create: if isAdmin()
+        && isValidGuestClaimsDir(request.resource.data, memberId);
+      allow update: if isAdmin()
+        && isValidGuestClaimsDir(request.resource.data, memberId)
+        && areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAdmin();
+    }
+
+    match /udiscMappings/{usernameKey} {
+      allow get: if isAdmin()
+        || (isAuthenticated() && resource != null && resource.data.ownerUid == request.auth.uid);
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidUdiscMapping(request.resource.data, usernameKey)
+        && (isAdmin()
+          || (isAuthenticated()
+            && request.resource.data.ownerUid == request.auth.uid
+            && request.resource.data.active == true
+            && request.resource.data.reviewedAt == 'member profile entry'
+            && existsAfter(memberPath(request.resource.data.memberId))
+            && getAfter(memberPath(request.resource.data.memberId)).data.authUid == request.auth.uid
+            && request.resource.data.username == getAfter(memberPath(request.resource.data.memberId)).data.udiscUsername));
+      allow update: if isValidUdiscMapping(request.resource.data, usernameKey)
+        && areImmutableFieldsUnchanged(['username'])
+        && (isAdmin()
+          || (isAuthenticated()
+            && resource.data.ownerUid == request.auth.uid
+            && resource.data.reviewedAt == 'member profile entry'
+            && areImmutableFieldsUnchanged(['memberId', 'ownerUid', 'reviewedAt', 'active'])
+            && request.resource.data.active == true
+            && existsAfter(memberPath(request.resource.data.memberId))
+            && getAfter(memberPath(request.resource.data.memberId)).data.authUid == request.auth.uid
+            && request.resource.data.username == getAfter(memberPath(request.resource.data.memberId)).data.udiscUsername));
+      allow delete: if isAdmin()
+        || (isAuthenticated()
+          && resource.data.ownerUid == request.auth.uid
+          && resource.data.reviewedAt == 'member profile entry'
+          && resource.data.active == true
+          && (!existsAfter(memberPath(resource.data.memberId))
+            || getAfter(memberPath(resource.data.memberId)).data.udiscUsername != resource.data.username));
+    }
+
+    match /leagueState/{eventId} {
+      allow get, list: if isAuthenticated();
+      allow create: if isAdmin()
+        && isValidLeagueState(request.resource.data, eventId);
+      allow update: if isAdmin()
+        && isValidLeagueState(request.resource.data, eventId)
+        && areImmutableFieldsUnchanged(['eventId']);
+      allow delete: if isAdmin();
+    }
+
+    match /leagueCards/{eventId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidLeagueCards(request.resource.data, eventId);
+      allow update: if isAdmin()
+        && isValidLeagueCards(request.resource.data, eventId)
+        && areImmutableFieldsUnchanged(['eventId']);
+      allow delete: if isAdmin();
+    }
+
+    match /leagueAttendance/{attendanceId} {
+      allow get: if isAdmin()
+        || (isAuthenticated() && resource != null && resource.data.ownerUid == request.auth.uid);
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidAttendance(request.resource.data, attendanceId)
+        && attendanceId == request.resource.data.eventId + '__' + request.resource.data.memberId
+        && (isAdmin()
+          || (isAuthenticated()
+            && request.resource.data.ownerUid == request.auth.uid
+            && memberReadyForCheckIn(request.resource.data.memberId)
+            && request.resource.data.memberName == get(memberPath(request.resource.data.memberId)).data.name
+            && canMemberModifyAttendance(request.resource.data.eventId)));
+      allow update: if isValidAttendance(request.resource.data, attendanceId)
+        && areImmutableFieldsUnchanged(['id', 'eventId', 'memberId', 'checkedInAt'])
+        && (isAdmin()
+          || (isAuthenticated()
+            && resource.data.ownerUid == request.auth.uid
+            && areImmutableFieldsUnchanged(['ownerUid'])
+            && memberReadyForCheckIn(resource.data.memberId)
+            && request.resource.data.memberName == get(memberPath(resource.data.memberId)).data.name
+            && canMemberModifyAttendance(resource.data.eventId)));
+      allow delete: if isAdmin();
+    }
+
+    match /leaguePayments/{attendanceId} {
+      allow get: if isAdmin()
+        || (isAuthenticated() && resource != null && resource.data.ownerUid == request.auth.uid);
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isAdmin()
+        && isValidPayment(request.resource.data, attendanceId)
+        && request.resource.data.confirmedBy == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/leagueAttendance/$(attendanceId))
+        && getAfter(/databases/$(database)/documents/leagueAttendance/$(attendanceId)).data.eventId == request.resource.data.eventId
+        && request.resource.data.ownerUid == getAfter(/databases/$(database)/documents/leagueAttendance/$(attendanceId)).data.ownerUid;
+      allow update: if isAdmin()
+        && isValidPayment(request.resource.data, attendanceId)
+        && areImmutableFieldsUnchanged(['attendanceId', 'eventId', 'confirmedBy'])
+        && existsAfter(/databases/$(database)/documents/leagueAttendance/$(attendanceId))
+        && getAfter(/databases/$(database)/documents/leagueAttendance/$(attendanceId)).data.eventId == request.resource.data.eventId
+        && request.resource.data.ownerUid == getAfter(/databases/$(database)/documents/leagueAttendance/$(attendanceId)).data.ownerUid;
+      allow delete: if isAdmin();
+    }
+
+    match /accountClaims/{claimId} {
+      allow get: if isAdmin()
+        || (isAuthenticated() && resource != null && resource.data.authId == request.auth.uid);
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.authId == request.auth.uid);
+      allow create: if isAuthenticated()
+        && isValidClaim(request.resource.data, claimId)
+        && claimId == request.auth.uid + '__' + request.resource.data.memberId
+        && request.resource.data.authId == request.auth.uid
+        && matchesUserDisplayName(request.resource.data.requesterName)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.reviewedAt == ''
+        && memberIsUnclaimedGuest(request.resource.data.memberId)
+        && !exists(pendingClaimPath(request.auth.uid))
+        && existsAfter(pendingClaimPath(request.auth.uid))
+        && getAfter(pendingClaimPath(request.auth.uid)).data.claimId == claimId;
+      allow update: if isAdmin()
+        && isValidClaim(request.resource.data, claimId)
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.reviewedAt != ''
+        && !existsAfter(pendingClaimPath(resource.data.authId))
+        && areImmutableFieldsUnchanged(['id', 'authId', 'requesterName', 'memberId', 'createdAt']);
+      allow delete: if isAdmin()
+        && (resource.data.status != 'pending' || !existsAfter(pendingClaimPath(resource.data.authId)));
+    }
+
+    match /leagueResults/{resultId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidResult(request.resource.data)
+        && resultId == request.resource.data.eventId + '__' + request.resource.data.memberId
+        && existsAfter(/databases/$(database)/documents/leagueImports/$(request.resource.data.importId))
+        && getAfter(/databases/$(database)/documents/leagueImports/$(request.resource.data.importId)).data.eventId == request.resource.data.eventId;
+      allow update: if isAdmin()
+        && isValidResult(request.resource.data)
+        && resultId == request.resource.data.eventId + '__' + request.resource.data.memberId
+        && areImmutableFieldsUnchanged(['eventId', 'memberId'])
+        && existsAfter(/databases/$(database)/documents/leagueImports/$(request.resource.data.importId))
+        && getAfter(/databases/$(database)/documents/leagueImports/$(request.resource.data.importId)).data.eventId == request.resource.data.eventId;
+      allow delete: if isAdmin();
+    }
+
+    match /leagueImports/{importId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidImport(request.resource.data, importId)
+        && request.resource.data.importedBy == request.auth.uid;
+      allow update: if isAdmin()
+        && isValidImport(request.resource.data, importId)
+        && areImmutableFieldsUnchanged(['id', 'eventId', 'importedAt', 'importedBy']);
+      allow delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

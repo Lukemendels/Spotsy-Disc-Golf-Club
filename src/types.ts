@@ -11,6 +11,8 @@ export interface Event {
   isOfficial: boolean;
   isDemo?: boolean;
   officialUrl?: string;
+  createdBy?: string;
+  createdAt?: string;
 }
 
 export interface Course {
@@ -42,6 +44,7 @@ export interface Round {
   isBeginnerFriendly: boolean;
   notes: string;
   status: "open" | "full" | "cancelled" | "completed";
+  createdAt?: string;
 }
 
 export interface Message {
@@ -55,11 +58,11 @@ export interface Message {
 export interface UserProfile {
   uid: string;
   displayName: string;
-  email?: string;
   preferredCourse: string;
   experienceLevel: "Novice" | "Intermediate" | "Advanced" | "Pro";
-  role: "public" | "user" | "moderator" | "club_admin";
+  role: "user" | "moderator" | "club_admin";
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface Officer {
@@ -73,6 +76,7 @@ export interface Officer {
 
 export interface BeginnerSignup {
   id?: string;
+  uid?: string;
   name: string;
   email: string;
   experience: string;
@@ -82,6 +86,7 @@ export interface BeginnerSignup {
 
 export interface AnnouncementSubscription {
   id?: string;
+  uid?: string;
   email: string;
   createdAt: string;
 }

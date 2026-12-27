@@ -8,8 +8,7 @@ interface MobileBottomNavProps {
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ activeTab, setActiveTab }) => {
-  const { userProfile } = useAuth();
-  const isAdmin = userProfile?.role === "club_admin";
+  const { isAdmin } = useAuth();
 
   const tabs = [
     { id: "home", label: "Home", icon: Home },

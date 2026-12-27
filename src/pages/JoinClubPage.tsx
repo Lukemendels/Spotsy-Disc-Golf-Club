@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { db } from "../lib/firebase";
-import { collection, addDoc } from "../lib/demoDatabase";
+import { doc, getDoc, setDoc } from "firebase/firestore";
+import { useAuth } from "../context/AuthContext";
+import { db, handleFirestoreError, OperationType } from "../lib/firebase";
 import {
   Sparkles,
   ShieldCheck,
@@ -14,25 +15,46 @@ import {
 } from "lucide-react";
 
 export const JoinClubPage: React.FC = () => {
-  const [subEmail, setSubEmail] = useState("");
+  const { user, signInWithGoogle } = useAuth();
   const [submitting, setSubmitting] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
 
   const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!subEmail.trim()) return;
-
     setSubmitting(true);
+    setErrorMsg("");
     try {
-      await addDoc(collection(db, "announcementSubscriptions"), {
-        email: subEmail.trim(),
-        createdAt: new Date().toISOString(),
-      });
+      const activeUser = user || (await signInWithGoogle());
+      if (!activeUser) {
+        setSubmitting(false);
+        return;
+      }
+      if (!activeUser.email || !activeUser.emailVerified) {
+        throw new Error("A verified Google account email is required to subscribe.");
+      }
+
+      const subRef = doc(db, "announcementSubscriptions", activeUser.uid);
+      const existing = await getDoc(subRef);
+      const createdAt = existing.exists()
+        ? String(existing.data().createdAt || new Date().toISOString())
+        : new Date().toISOString();
+
+      try {
+        await setDoc(subRef, {
+          uid: activeUser.uid,
+          email: activeUser.email,
+          createdAt,
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `announcementSubscriptions/${activeUser.uid}`);
+      }
+
       setSubmitting(false);
       setSubscribed(true);
-      setSubEmail("");
     } catch (err) {
       console.error("Error subscribing:", err);
+      setErrorMsg(err instanceof Error ? err.message : "Could not save subscription.");
       setSubmitting(false);
     }
   };
@@ -167,28 +189,31 @@ export const JoinClubPage: React.FC = () => {
           </div>
         </div>
 
+        {errorMsg && (
+          <div role="alert" className="bg-rose-50 border border-rose-200 p-3 rounded-lg text-xs text-rose-800 font-medium">
+            {errorMsg}
+          </div>
+        )}
+
         {subscribed ? (
           <div className="bg-green-50 border border-green-200 p-3 rounded-lg flex items-center gap-2 text-xs text-green-800 font-medium">
             <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0" />
-            <span>Sample interest saved on this browser. No subscription or email delivery was created.</span>
+            <span>Saved to Firestore (`announcementSubscriptions`). Delivery workflow still requires club approval.</span>
           </div>
         ) : (
-          <form onSubmit={handleSubscribe} className="flex flex-col sm:flex-row gap-2 pt-1">
-            <input
-              type="email"
-              value={subEmail}
-              onChange={(e) => setSubEmail(e.target.value)}
-              placeholder="sample@example.com"
-              required
-              className="flex-1 bg-slate-50 border border-slate-300 text-slate-900 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-green-500"
-            />
+          <form onSubmit={(e) => void handleSubscribe(e)} className="flex flex-col sm:flex-row gap-2 pt-1">
+            <div className="flex-1 bg-slate-100 border border-slate-200 text-slate-700 rounded-lg px-3 py-2 text-xs">
+              {user?.email
+                ? `Subscribing verified Google email: ${user.email}`
+                : "Sign in with Google to save updates to your verified Google email"}
+            </div>
             <button
               type="submit"
               disabled={submitting}
               className="bg-green-600 hover:bg-green-500 text-white font-bold px-5 py-2 rounded-lg text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50 shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>{submitting ? "Saving sample..." : "Save demo interest"}</span>
+              <span>{submitting ? "Saving..." : user ? "Save email updates" : "Sign in & save"}</span>
             </button>
           </form>
         )}

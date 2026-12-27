@@ -1,6 +1,7 @@
+import type { User } from "firebase/auth";
+import { collection, doc, getDocs, setDoc } from "firebase/firestore";
 import { Course, Officer, Event, Round } from "../types";
-import { db } from "../lib/firebase";
-import { collection, getDocs, doc, setDoc } from "../lib/demoDatabase";
+import { db, handleFirestoreError, OperationType } from "../lib/firebase";
 
 // Reference directory for the concept demo. Course facts/layouts were checked against
 // current UDisc/PDGA/local course information in August 2026. The live app deliberately
@@ -180,28 +181,50 @@ export const INITIAL_ROUNDS: Round[] = [
   },
 ];
 
-export async function seedFirestoreIfEmpty() {
+export async function seedFirestoreIfEmpty(currentUser: User, profileDisplayName?: string) {
+  const now = new Date().toISOString();
+  const displayName = (profileDisplayName?.trim() || currentUser.displayName?.trim() || "Spotsy Player").slice(0, 100);
   try {
-    const coursesSnap = await getDocs(collection(db, "courses"));
-    if (coursesSnap.empty) {
-      for (const course of INITIAL_COURSES) await setDoc(doc(db, "courses", course.id), course);
-    }
-
-    const officersSnap = await getDocs(collection(db, "officers"));
-    if (officersSnap.empty) {
-      for (const officer of INITIAL_OFFICERS) await setDoc(doc(db, "officers", officer.id), officer);
-    }
-
     const eventsSnap = await getDocs(collection(db, "events"));
     if (eventsSnap.empty) {
-      for (const event of INITIAL_EVENTS) await setDoc(doc(db, "events", event.id), event);
+      for (const event of INITIAL_EVENTS) {
+        await setDoc(doc(db, "events", event.id), {
+          title: event.title.slice(0, 160),
+          category: event.category,
+          courseId: event.courseId,
+          layout: event.layout || "",
+          startDateTime: event.startDateTime,
+          description: event.description.slice(0, 2000),
+          isOfficial: Boolean(event.isOfficial),
+          isDemo: Boolean(event.isDemo),
+          officialUrl: event.officialUrl || "",
+          createdBy: currentUser.uid,
+          createdAt: now,
+        });
+      }
     }
 
     const roundsSnap = await getDocs(collection(db, "rounds"));
     if (roundsSnap.empty) {
-      for (const round of INITIAL_ROUNDS) await setDoc(doc(db, "rounds", round.id), round);
+      for (const round of INITIAL_ROUNDS) {
+        await setDoc(doc(db, "rounds", round.id), {
+          courseId: round.courseId,
+          layout: round.layout.slice(0, 120),
+          teeTime: round.teeTime,
+          organizerId: currentUser.uid,
+          organizerName: displayName,
+          maxCapacity: round.maxCapacity,
+          participantIds: [currentUser.uid],
+          participantNames: { [currentUser.uid]: displayName },
+          pace: round.pace,
+          isBeginnerFriendly: round.isBeginnerFriendly,
+          notes: round.notes.slice(0, 1000),
+          status: "open",
+          createdAt: now,
+        });
+      }
     }
   } catch (err) {
-    console.error("Error seeding initial data to Firestore:", err);
+    handleFirestoreError(err, OperationType.WRITE, "events / rounds seed");
   }
 }

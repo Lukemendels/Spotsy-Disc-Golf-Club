@@ -1,8 +1,8 @@
 import React, { useState } from "react";
+import { addDoc, collection } from "firebase/firestore";
 import { useAuth } from "../context/AuthContext";
 import { Course } from "../types";
-import { db } from "../lib/firebase";
-import { collection, addDoc } from "../lib/demoDatabase";
+import { db, handleFirestoreError, OperationType } from "../lib/firebase";
 import { X, Calendar, Clock, MapPin, Users, Activity, Sparkles } from "lucide-react";
 
 interface CreateRoundModalProps {
@@ -18,7 +18,7 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const { userProfile, signInDemoUser } = useAuth();
+  const { user, userProfile, signInWithGoogle, ensureUserProfile } = useAuth();
 
   const [courseId, setCourseId] = useState(courses[0]?.id || "loriella-park");
   const [layout, setLayout] = useState(courses[0]?.layouts[0] || "18-Hole Main (Short Tees)");
@@ -48,48 +48,48 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg("");
-
-    let currentProfile = userProfile;
-    if (!currentProfile) {
-      // Auto sign-in demo user if not logged in
-      await signInDemoUser("user");
-      currentProfile = {
-        uid: "demo-user-uid-202",
-        displayName: "Alex River (Club Member)",
-        preferredCourse: "loriella-park",
-        experienceLevel: "Intermediate",
-        role: "user",
-        createdAt: new Date().toISOString(),
-      };
-    }
-
     setSubmitting(true);
+
     try {
+      const activeUser = user || (await signInWithGoogle());
+      if (!activeUser) {
+        setSubmitting(false);
+        return;
+      }
+
+      const activeProfile =
+        userProfile?.uid === activeUser.uid ? userProfile : await ensureUserProfile(activeUser);
+      const displayName = activeProfile.displayName.trim().slice(0, 100);
       const teeTimeIso = new Date(`${date}T${time}:00`).toISOString();
 
       const newRound = {
         courseId,
-        layout,
+        layout: layout.slice(0, 120),
         teeTime: teeTimeIso,
-        organizerId: currentProfile.uid,
-        organizerName: currentProfile.displayName,
+        organizerId: activeUser.uid,
+        organizerName: displayName,
         maxCapacity,
-        participantIds: [currentProfile.uid],
+        participantIds: [activeUser.uid],
         participantNames: {
-          [currentProfile.uid]: currentProfile.displayName,
+          [activeUser.uid]: displayName,
         },
         pace,
         isBeginnerFriendly,
-        notes: notes.trim() || "Casual round open to players looking to throw!",
+        notes: (notes.trim() || "Casual round open to players looking to throw!").slice(0, 1000),
         status: "open",
         createdAt: new Date().toISOString(),
       };
 
-      await addDoc(collection(db, "rounds"), newRound);
+      try {
+        await addDoc(collection(db, "rounds"), newRound);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, "rounds");
+      }
+
       setSubmitting(false);
       if (onSuccess) onSuccess();
       onClose();
-    } catch (err: any) {
+    } catch (err) {
       console.error("Error creating casual round:", err);
       setErrorMsg("Failed to create round. Please try again.");
       setSubmitting(false);
@@ -101,7 +101,6 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 overflow-y-auto">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl my-8">
-        {/* Header */}
         <div className="bg-gradient-to-r from-emerald-900 to-slate-900 p-5 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-emerald-600/30 text-emerald-400 rounded-lg">
@@ -114,23 +113,18 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition"
-          >
+          <button onClick={onClose} className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-4">
           {errorMsg && (
             <div className="p-3 bg-rose-950/80 border border-rose-800 text-rose-200 text-xs rounded-xl">
               {errorMsg}
             </div>
           )}
 
-          {/* Course Selection */}
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1 flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5 text-emerald-400" /> Course Location
@@ -148,27 +142,21 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
             </select>
           </div>
 
-          {/* Layout Selection */}
           {selectedCourse && (
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
-                Course Layout
-              </label>
+              <label className="block text-xs font-semibold text-slate-300 mb-1">Course Layout</label>
               <select
                 value={layout}
                 onChange={(e) => setLayout(e.target.value)}
                 className="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 {selectedCourse.layouts.map((l) => (
-                  <option key={l} value={l}>
-                    {l}
-                  </option>
+                  <option key={l} value={l}>{l}</option>
                 ))}
               </select>
             </div>
           )}
 
-          {/* Date & Time */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1 flex items-center gap-1.5">
@@ -196,7 +184,6 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
             </div>
           </div>
 
-          {/* Capacity & Pace */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1 flex items-center gap-1.5">
@@ -220,7 +207,7 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
               </label>
               <select
                 value={pace}
-                onChange={(e) => setPace(e.target.value as any)}
+                onChange={(e) => setPace(e.target.value as "Relaxed" | "Standard" | "Fast")}
                 className="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 <option value="Relaxed">Relaxed (Easy pace)</option>
@@ -230,15 +217,12 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
             </div>
           </div>
 
-          {/* Beginner Friendly Flag */}
           <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-emerald-400" />
               <div>
                 <p className="text-xs font-semibold text-white">Beginner Friendly Round</p>
-                <p className="text-[11px] text-slate-400">
-                  Welcome novices and offer course guidance
-                </p>
+                <p className="text-[11px] text-slate-400">Welcome novices and offer course guidance</p>
               </div>
             </div>
             <input
@@ -249,12 +233,10 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
             />
           </div>
 
-          {/* Notes */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
-              Round Notes / Meeting Spot
-            </label>
+            <label className="block text-xs font-semibold text-slate-300 mb-1">Round Notes / Meeting Spot</label>
             <textarea
+              maxLength={1000}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="e.g., Meeting at Hole 1 practice basket 10 mins before tee time. Playing short to long."
@@ -263,20 +245,11 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
             />
           </div>
 
-          {/* Form Actions */}
           <div className="pt-2 flex items-center justify-end gap-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition"
-            >
+            <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition">
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="px-5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/40 transition disabled:opacity-50"
-            >
+            <button type="submit" disabled={submitting} className="px-5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/40 transition disabled:opacity-50">
               {submitting ? "Posting Round..." : "Post Casual Round"}
             </button>
           </div>

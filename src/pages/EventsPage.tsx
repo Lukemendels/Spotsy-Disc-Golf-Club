@@ -12,8 +12,7 @@ interface EventsPageProps {
 }
 
 export const EventsPage: React.FC<EventsPageProps> = ({ events, courses, onRefresh, onCreateEvent }) => {
-  const { userProfile } = useAuth();
-  const isAdmin = userProfile?.role === "club_admin";
+  const { isAdmin } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [onlyClosuresAlerts, setOnlyClosuresAlerts] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);

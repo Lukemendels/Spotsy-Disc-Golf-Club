@@ -1,29 +1,233 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut, type User } from 'firebase/auth';
+import { doc, getDoc, onSnapshot, setDoc, updateDoc, type Unsubscribe } from 'firebase/firestore';
+import { auth, db, googleProvider, handleFirestoreError, isAdminUser, OperationType } from '../lib/firebase';
 import { UserProfile } from '../types';
-const KEY = 'spotsy-demo-session-v1';
-function load(): UserProfile | null { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; } }
+
 interface AuthContextType {
-  user: null; userProfile: UserProfile | null; loading: boolean;
-  signInWithGoogle: () => Promise<void>;
-  signInDemoUser: (role?: 'user' | 'club_admin', customName?: string) => Promise<void>;
+  user: User | null;
+  userProfile: UserProfile | null;
+  isAdmin: boolean;
+  loading: boolean;
+  authError: string | null;
+  showBrowserFallback: boolean;
+  standaloneUrl: string;
+  signInWithGoogle: () => Promise<User | null>;
+  ensureUserProfile: (currentUser: User) => Promise<UserProfile>;
   signOut: () => Promise<void>;
-  updateProfileData: (data: Partial<UserProfile>) => Promise<void>;
-  toggleDemoAdminRole: () => Promise<void>;
+  updateProfileData: (data: Partial<Pick<UserProfile, 'displayName' | 'preferredCourse' | 'experienceLevel'>>) => Promise<void>;
+  clearAuthError: () => void;
 }
+
 const AuthContext = createContext<AuthContextType>(null!);
+
+const POPUP_FALLBACK_CODES = new Set([
+  'auth/popup-blocked',
+  'auth/popup-closed-by-user',
+  'auth/cancelled-popup-request',
+  'auth/unauthorized-domain',
+]);
+
+function getStandaloneUrl(): string {
+  const url = new URL(window.location.href);
+  if (url.hostname === '127.0.0.1') {
+    url.hostname = 'localhost';
+  }
+  return url.toString();
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [userProfile, setProfile] = useState<UserProfile | null>(load);
-  const persist = (profile: UserProfile | null) => { setProfile(profile); localStorage.setItem(KEY, JSON.stringify(profile)); };
-  const signInDemoUser = async (role: 'user' | 'club_admin' = 'user', customName?: string) => {
-    persist({ uid: role === 'club_admin' ? 'demo-organizer' : customName ? 'demo-new-member' : 'demo-user-uid-202',
-      displayName: customName || (role === 'club_admin' ? 'Sample Organizer' : 'Alex River'),
-      preferredCourse: 'loriella-park', experienceLevel: 'Intermediate', role, createdAt: new Date().toISOString() });
+  const [user, setUser] = useState<User | null>(null);
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [showBrowserFallback, setShowBrowserFallback] = useState(false);
+  const bootstrapPromisesRef = useRef<Map<string, Promise<UserProfile>>>(new Map());
+
+  const isAdmin = isAdminUser(user);
+  const standaloneUrl = getStandaloneUrl();
+
+  const ensureUserProfile = useCallback(async (currentUser: User): Promise<UserProfile> => {
+    const inFlight = bootstrapPromisesRef.current.get(currentUser.uid);
+    if (inFlight) return inFlight;
+
+    const task = (async () => {
+      const now = new Date().toISOString();
+      const profileRef = doc(db, 'users', currentUser.uid);
+      const privateRef = doc(db, 'users_private', currentUser.uid);
+
+      const snap = await getDoc(profileRef);
+      let profile: UserProfile;
+      if (!snap.exists()) {
+        const initialRole: UserProfile['role'] = isAdminUser(currentUser) ? 'club_admin' : 'user';
+        profile = {
+          uid: currentUser.uid,
+          displayName: (currentUser.displayName?.trim() || 'Spotsy Player').slice(0, 100),
+          preferredCourse: 'loriella-park',
+          experienceLevel: 'Intermediate',
+          role: initialRole,
+          createdAt: now,
+          updatedAt: now,
+        };
+        await setDoc(profileRef, profile);
+      } else {
+        profile = snap.data() as UserProfile;
+      }
+
+      if (currentUser.email && currentUser.emailVerified) {
+        await setDoc(privateRef, {
+          uid: currentUser.uid,
+          email: currentUser.email,
+          updatedAt: now,
+        });
+      }
+
+      return profile;
+    })();
+
+    bootstrapPromisesRef.current.set(currentUser.uid, task);
+    try {
+      return await task;
+    } finally {
+      bootstrapPromisesRef.current.delete(currentUser.uid);
+    }
+  }, []);
+
+  useEffect(() => {
+    let profileUnsub: Unsubscribe | null = null;
+
+    const authUnsub = onAuthStateChanged(auth, async (currentUser) => {
+      profileUnsub?.();
+      profileUnsub = null;
+      setUser(currentUser);
+
+      if (!currentUser) {
+        setUserProfile(null);
+        setLoading(false);
+        return;
+      }
+
+      const profileRef = doc(db, 'users', currentUser.uid);
+
+      try {
+        const profile = await ensureUserProfile(currentUser);
+        setUserProfile(profile);
+      } catch (err) {
+        try {
+          handleFirestoreError(err, OperationType.WRITE, `users/${currentUser.uid}`);
+        } catch (wrapped) {
+          console.error('Failed to bootstrap user profile:', wrapped);
+        }
+      }
+
+      profileUnsub = onSnapshot(
+        profileRef,
+        (snap) => {
+          if (snap.exists()) {
+            setUserProfile(snap.data() as UserProfile);
+          } else {
+            setUserProfile(null);
+          }
+          setLoading(false);
+        },
+        (err) => {
+          try {
+            handleFirestoreError(err, OperationType.GET, `users/${currentUser.uid}`);
+          } catch (wrapped) {
+            console.error('Profile listener failed:', wrapped);
+          }
+          setLoading(false);
+        },
+      );
+    });
+
+    return () => {
+      profileUnsub?.();
+      authUnsub();
+    };
+  }, [ensureUserProfile]);
+
+  const signInWithGoogle = async (): Promise<User | null> => {
+    setAuthError(null);
+    const currentUrl = new URL(window.location.href);
+    if (currentUrl.hostname === '127.0.0.1') {
+      currentUrl.hostname = 'localhost';
+      window.location.replace(currentUrl.toString());
+      return null;
+    }
+
+    if (window.self !== window.top) {
+      setShowBrowserFallback(true);
+    }
+
+    try {
+      const credential = await signInWithPopup(auth, googleProvider);
+      setShowBrowserFallback(false);
+      return credential.user;
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (POPUP_FALLBACK_CODES.has(code)) {
+        setShowBrowserFallback(true);
+        setAuthError(
+          code === 'auth/unauthorized-domain'
+            ? 'This domain is not yet authorized for Google Sign-In. Open the live site or wait a minute and retry.'
+            : 'Google Sign-In popup was blocked or closed. Open this page in a browser tab to sign in.',
+        );
+      } else {
+        setAuthError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
+      }
+      return null;
+    }
   };
-  return <AuthContext.Provider value={{ user: null, userProfile, loading: false, signInDemoUser,
-    signInWithGoogle: async () => { throw new Error('Real sign-in is disabled. Choose Demo Sign In.'); },
-    signOut: async () => persist(null),
-    updateProfileData: async (data) => { if (userProfile) persist({ ...userProfile, ...data, uid: userProfile.uid, role: userProfile.role }); },
-    toggleDemoAdminRole: async () => { await signInDemoUser(userProfile?.role === 'club_admin' ? 'user' : 'club_admin'); },
-  }}>{children}</AuthContext.Provider>;
+
+  const signOut = async () => {
+    setAuthError(null);
+    await firebaseSignOut(auth);
+  };
+
+  const updateProfileData = async (
+    data: Partial<Pick<UserProfile, 'displayName' | 'preferredCourse' | 'experienceLevel'>>,
+  ) => {
+    if (!user || !userProfile) throw new Error('Sign in with Google first.');
+    const path = `users/${user.uid}`;
+    const trimmedName = (data.displayName ?? userProfile.displayName).trim().slice(0, 100);
+    if (!trimmedName) throw new Error('Enter a display name.');
+    const patch = {
+      uid: userProfile.uid,
+      displayName: trimmedName,
+      preferredCourse: (data.preferredCourse ?? userProfile.preferredCourse).slice(0, 100),
+      experienceLevel: data.experienceLevel ?? userProfile.experienceLevel,
+      role: userProfile.role,
+      createdAt: userProfile.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+    try {
+      await updateDoc(doc(db, 'users', user.uid), patch);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        userProfile,
+        isAdmin,
+        loading,
+        authError,
+        showBrowserFallback,
+        standaloneUrl,
+        signInWithGoogle,
+        ensureUserProfile,
+        signOut,
+        updateProfileData,
+        clearAuthError: () => setAuthError(null),
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
 };
+
 export const useAuth = () => useContext(AuthContext);

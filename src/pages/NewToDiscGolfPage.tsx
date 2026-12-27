@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { doc, getDoc, setDoc } from "firebase/firestore";
 import { Course } from "../types";
-import { db } from "../lib/firebase";
-import { collection, addDoc } from "../lib/demoDatabase";
+import { useAuth } from "../context/AuthContext";
+import { db, handleFirestoreError, OperationType } from "../lib/firebase";
 import {
   GraduationCap,
   Sparkles,
@@ -18,30 +19,60 @@ interface NewToDiscGolfPageProps {
 }
 
 export const NewToDiscGolfPage: React.FC<NewToDiscGolfPageProps> = () => {
+  const { user, userProfile, signInWithGoogle } = useAuth();
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
   const [experience, setExperience] = useState("Brand New / First Time");
   const [interest, setInterest] = useState("Looking for beginner clinic & disc loaner info");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  useEffect(() => {
+    if (!name && (userProfile?.displayName || user?.displayName)) {
+      setName((userProfile?.displayName || user?.displayName || "").trim());
+    }
+  }, [name, userProfile?.displayName, user?.displayName]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !email.trim()) return;
+    if (!name.trim()) return;
 
     setSubmitting(true);
+    setErrorMsg("");
     try {
-      await addDoc(collection(db, "beginnerSignups"), {
-        name: name.trim(),
-        email: email.trim(),
-        experience,
-        interest,
-        createdAt: new Date().toISOString(),
-      });
+      const activeUser = user || (await signInWithGoogle());
+      if (!activeUser) {
+        setSubmitting(false);
+        return;
+      }
+      if (!activeUser.email || !activeUser.emailVerified) {
+        throw new Error("A verified Google account email is required to submit this form.");
+      }
+
+      const signupRef = doc(db, "beginnerSignups", activeUser.uid);
+      const existing = await getDoc(signupRef);
+      const createdAt = existing.exists()
+        ? String(existing.data().createdAt || new Date().toISOString())
+        : new Date().toISOString();
+
+      try {
+        await setDoc(signupRef, {
+          uid: activeUser.uid,
+          name: name.trim().slice(0, 120),
+          email: activeUser.email,
+          experience: experience.slice(0, 160),
+          interest: interest.slice(0, 200),
+          createdAt,
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `beginnerSignups/${activeUser.uid}`);
+      }
+
       setSubmitting(false);
       setSubmitted(true);
     } catch (err) {
       console.error("Error submitting beginner signup:", err);
+      setErrorMsg(err instanceof Error ? err.message : "Could not save beginner signup.");
       setSubmitting(false);
     }
   };
@@ -161,12 +192,18 @@ export const NewToDiscGolfPage: React.FC<NewToDiscGolfPageProps> = () => {
           </div>
         </div>
 
+        {errorMsg && (
+          <div role="alert" className="bg-rose-50 border border-rose-200 p-3 rounded-lg text-xs text-rose-800 font-medium">
+            {errorMsg}
+          </div>
+        )}
+
         {submitted ? (
           <div className="bg-green-50 border border-green-200 p-6 rounded-xl text-center space-y-1">
             <CheckCircle2 className="w-8 h-8 text-green-600 mx-auto" />
             <h4 className="text-base font-bold text-slate-900">Welcome to the Club Community!</h4>
             <p className="text-xs text-slate-600">
-              Sample interest saved on this browser. No clinic registration, board notification or email delivery was created.
+              Your beginner clinic interest was saved to Firestore for club organizers to review.
             </p>
             <button
               onClick={() => setSubmitted(false)}
@@ -176,7 +213,7 @@ export const NewToDiscGolfPage: React.FC<NewToDiscGolfPageProps> = () => {
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -194,16 +231,11 @@ export const NewToDiscGolfPage: React.FC<NewToDiscGolfPageProps> = () => {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Email Address *
+                  Verified Google Email
                 </label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="e.g. jordan@example.com"
-                  required
-                  className="w-full bg-slate-50 border border-slate-300 text-slate-900 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-green-500"
-                />
+                <div className="w-full bg-slate-100 border border-slate-200 text-slate-700 rounded-lg px-3 py-2 text-xs">
+                  {user?.email || "Verified Google account email (filled on sign-in)"}
+                </div>
               </div>
             </div>
 

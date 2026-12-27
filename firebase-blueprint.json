@@ -1,32 +1,300 @@
 {
-  "collections": [
-    {
-      "id": "events",
-      "description": "Official Spotsy Disc Golf Club events"
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "PII-free authenticated user profile for discovery and display.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "preferredCourse": { "type": "string", "maxLength": 100 },
+        "experienceLevel": { "type": "string", "enum": ["Novice", "Intermediate", "Advanced", "Pro"] },
+        "role": { "type": "string", "enum": ["user", "moderator", "club_admin"] },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "displayName", "preferredCourse", "experienceLevel", "role", "createdAt", "updatedAt"]
     },
-    {
-      "id": "courses",
-      "description": "Local disc golf courses in Spotsylvania area"
+    "UserPrivate": {
+      "title": "Private User Data",
+      "description": "Owner-only PII record storing the verified Google account email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 320 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "email", "updatedAt"]
     },
-    {
-      "id": "rounds",
-      "description": "Casual rounds organized by players"
+    "Event": {
+      "title": "Club Event",
+      "description": "Official or sample club event shown on the calendar.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["League", "Tournament", "Beginner", "Meeting", "Workday", "Closure"] },
+        "courseId": { "type": "string", "maxLength": 100 },
+        "layout": { "type": "string", "maxLength": 120 },
+        "startDateTime": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "isOfficial": { "type": "boolean" },
+        "isDemo": { "type": "boolean" },
+        "officialUrl": { "type": "string", "maxLength": 2048 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["title", "category", "courseId", "layout", "startDateTime", "description", "isOfficial", "isDemo", "officialUrl", "createdBy", "createdAt"]
     },
-    {
-      "id": "users",
-      "description": "User profiles and permissions"
+    "Round": {
+      "title": "Casual Round",
+      "description": "Player-organized casual card with capacity and status.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "maxLength": 100 },
+        "layout": { "type": "string", "maxLength": 120 },
+        "teeTime": { "type": "string", "maxLength": 40 },
+        "organizerId": { "type": "string", "maxLength": 128 },
+        "organizerName": { "type": "string", "maxLength": 100 },
+        "maxCapacity": { "type": "integer", "minimum": 2, "maximum": 6 },
+        "participantIds": { "type": "array", "items": { "type": "string" }, "maxItems": 6 },
+        "participantNames": { "type": "object" },
+        "pace": { "type": "string", "enum": ["Relaxed", "Standard", "Fast"] },
+        "isBeginnerFriendly": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["open", "full", "cancelled", "completed"] },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["courseId", "layout", "teeTime", "organizerId", "organizerName", "maxCapacity", "participantIds", "participantNames", "pace", "isBeginnerFriendly", "notes", "status", "createdAt"]
     },
-    {
-      "id": "officers",
-      "description": "Club officer directory"
+    "RoundMessage": {
+      "title": "Round Chat Message",
+      "description": "Participant-only coordination message inside a casual round.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 100 },
+        "text": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["senderId", "senderName", "text", "createdAt"]
     },
-    {
-      "id": "beginnerSignups",
-      "description": "Submissions from beginners interested in learning"
+    "BeginnerSignup": {
+      "title": "Beginner Clinic Signup",
+      "description": "New player clinic and loaner disc interest record keyed deterministically by user UID with verified Google email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 320 },
+        "experience": {
+          "type": "string",
+          "enum": ["Brand New / First Time", "Played a few times with friends", "Regular casual player looking for advice"]
+        },
+        "interest": {
+          "type": "string",
+          "enum": ["Looking for beginner clinic & disc loaner info", "Want a casual round buddy to show me Loriella", "Interested in joining MA4 / Novice league"]
+        },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "name", "email", "experience", "interest", "createdAt"]
     },
-    {
-      "id": "announcementSubscriptions",
-      "description": "Club email newsletter subscriptions"
+    "AnnouncementSubscription": {
+      "title": "Announcement Subscription",
+      "description": "Non-Facebook email update preference keyed by user UID using verified Google email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 320 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "LeagueMember": {
+      "title": "League Member",
+      "description": "Stable league member or walk-up guest record (PII-free).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "authUid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "pdga": { "type": "string", "maxLength": 10 },
+        "udiscUsername": { "type": "string", "maxLength": 100 },
+        "profileComplete": { "type": "boolean" },
+        "guest": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "authUid", "name", "pdga", "udiscUsername", "profileComplete", "guest", "createdAt", "updatedAt"]
+    },
+    "LeagueMemberByUid": {
+      "title": "League Member UID Lock",
+      "description": "1:1 lock document preventing duplicate leagueMembers records per Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "memberId", "createdAt"]
+    },
+    "PendingClaimByUid": {
+      "title": "Pending Guest Claim Lock",
+      "description": "1:1 lock document enforcing at most one pending guest account claim per user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "claimId": { "type": "string", "maxLength": 260 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "claimId", "createdAt"]
+    },
+    "GuestClaimDirectoryEntry": {
+      "title": "Guest Claim Directory Entry",
+      "description": "Minimal PII-free listing of unclaimed guests so members can request account claims without exposing PDGA or UDisc handles.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "claimable": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "name", "claimable", "updatedAt"]
+    },
+    "UDiscMapping": {
+      "title": "UDisc Handle Mapping",
+      "description": "Exact UDisc username mapped to a stable league member ID.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "maxLength": 100 },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "reviewedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["username", "memberId", "ownerUid", "active", "reviewedAt"]
+    },
+    "LeagueState": {
+      "title": "League Event State",
+      "description": "Public-to-auth event flags (lock state, results presence, publish status, review flag). Cards live separately in admin-only leagueCards.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 100 },
+        "locked": { "type": "boolean" },
+        "resultsReviewRequired": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "hasResults": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["eventId", "locked", "resultsReviewRequired", "published", "hasResults", "updatedAt"]
+    },
+    "LeagueCards": {
+      "title": "League Card Assignments",
+      "description": "Admin-only serialized draft and finalized shotgun cards containing roster names and tags.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 100 },
+        "cardsJson": { "type": "string", "maxLength": 50000 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["eventId", "cardsJson", "updatedAt"]
+    },
+    "LeagueAttendance": {
+      "title": "League Attendance",
+      "description": "Event check-in record for a member (0 means no bag tag).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 240 },
+        "eventId": { "type": "string", "maxLength": 100 },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberName": { "type": "string", "maxLength": 100 },
+        "division": { "type": "string", "enum": ["MA4", "MA3", "MA2", "MA1", "MPO", "FA4", "FA3", "FA2", "FA1", "FPO"] },
+        "spotsyTag": { "type": "integer", "minimum": 0, "maximum": 9999 },
+        "staffordTag": { "type": "integer", "minimum": 0, "maximum": 9999 },
+        "aceRequested": { "type": "boolean" },
+        "checkedInAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "eventId", "memberId", "ownerUid", "memberName", "division", "spotsyTag", "staffordTag", "aceRequested", "checkedInAt"]
+    },
+    "LeaguePayment": {
+      "title": "League Payment Confirmation",
+      "description": "Admin-only confirmation of ace-pot entry payment.",
+      "type": "object",
+      "properties": {
+        "attendanceId": { "type": "string", "maxLength": 240 },
+        "eventId": { "type": "string", "maxLength": 100 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "aceConfirmed": { "type": "boolean" },
+        "confirmedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["attendanceId", "eventId", "ownerUid", "aceConfirmed", "confirmedBy", "updatedAt"]
+    },
+    "AccountClaim": {
+      "title": "Guest Account Claim",
+      "description": "Request to link a signed-in user to an existing guest league member record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 260 },
+        "authId": { "type": "string", "maxLength": 128 },
+        "requesterName": { "type": "string", "maxLength": 100 },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "reviewedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "authId", "requesterName", "memberId", "status", "createdAt", "reviewedAt"]
+    },
+    "LeagueResult": {
+      "title": "League Result Row",
+      "description": "Admin-only reviewed UDisc result record for a single member and event.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 100 },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "importId": { "type": "string", "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 100 },
+        "name": { "type": "string", "maxLength": 100 },
+        "pdga": { "type": "string", "maxLength": 10 },
+        "score": { "type": "number" },
+        "scoreSource": { "type": "string", "maxLength": 80 },
+        "aceHoles": { "type": "array", "items": { "type": "string" }, "maxItems": 36 }
+      },
+      "required": ["eventId", "memberId", "importId", "username", "name", "pdga", "score", "scoreSource", "aceHoles"]
+    },
+    "LeagueImport": {
+      "title": "League Import Batch",
+      "description": "Admin-only provenance metadata for a reviewed UDisc XLSX import batch.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "eventId": { "type": "string", "maxLength": 100 },
+        "filename": { "type": "string", "maxLength": 240 },
+        "importedAt": { "type": "string", "maxLength": 40 },
+        "importedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "eventId", "filename", "importedAt", "importedBy"]
     }
-  ]
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "UserProfile", "description": "PII-free user profiles (owner/admin read)." },
+    "/users_private/{userId}": { "schema": "UserPrivate", "description": "Owner-only verified email storage." },
+    "/events/{eventId}": { "schema": "Event", "description": "Club events calendar." },
+    "/rounds/{roundId}": { "schema": "Round", "description": "Player-organized casual rounds." },
+    "/rounds/{roundId}/messages/{messageId}": { "schema": "RoundMessage", "description": "Participant-only round coordination chat." },
+    "/beginnerSignups/{signupId}": { "schema": "BeginnerSignup", "description": "Beginner clinic & loaner disc requests keyed by user UID with verified Google email." },
+    "/announcementSubscriptions/{subId}": { "schema": "AnnouncementSubscription", "description": "Email announcement subscriptions using verified Google email." },
+    "/leagueMembers/{memberId}": { "schema": "LeagueMember", "description": "Stable member and guest records (owner/admin read)." },
+    "/leagueMemberByUid/{uid}": { "schema": "LeagueMemberByUid", "description": "1:1 UID-to-memberId uniqueness lock." },
+    "/pendingClaimByUid/{uid}": { "schema": "PendingClaimByUid", "description": "1:1 lock document enforcing at most one pending guest account claim per user." },
+    "/guestClaimsDir/{memberId}": { "schema": "GuestClaimDirectoryEntry", "description": "Minimal PII-free claimable guest directory." },
+    "/udiscMappings/{usernameKey}": { "schema": "UDiscMapping", "description": "Exact UDisc username mappings to member IDs." },
+    "/leagueState/{eventId}": { "schema": "LeagueState", "description": "Per-event check-in lock, results presence, publish status, and review flag." },
+    "/leagueCards/{eventId}": { "schema": "LeagueCards", "description": "Admin-only card assignments JSON." },
+    "/leagueAttendance/{attendanceId}": { "schema": "LeagueAttendance", "description": "Per-event check-in rows keyed by eventId__memberId." },
+    "/leaguePayments/{attendanceId}": { "schema": "LeaguePayment", "description": "Admin-confirmed ace-pot payment records." },
+    "/accountClaims/{claimId}": { "schema": "AccountClaim", "description": "Pending/reviewed guest account claim requests keyed by uid__memberId." },
+    "/leagueResults/{resultId}": { "schema": "LeagueResult", "description": "Admin-only reviewed UDisc event result rows." },
+    "/leagueImports/{importId}": { "schema": "LeagueImport", "description": "Admin-only UDisc import batch provenance records." }
+  }
 }
