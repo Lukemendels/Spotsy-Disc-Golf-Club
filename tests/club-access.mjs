@@ -1,0 +1,127 @@
+// These are direct Firestore authorization tests. No web UI or live project is involved.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
+import {
+  collection,
+  connectFirestoreEmulator,
+  deleteDoc,
+  doc,
+  getDocFromServer,
+  getDocsFromServer,
+  getFirestore,
+  setDoc,
+  setLogLevel,
+  updateDoc,
+} from 'firebase/firestore';
+
+assert.equal(process.env.GCLOUD_PROJECT, 'demo-spotsy');
+assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8080');
+assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9099');
+const apps = [];
+const maintainer = readFileSync('src/lib/firebase.ts', 'utf8').match(/MAINTAINER_EMAIL = '([^']+)'/)[1];
+const now = new Date().toISOString();
+async function account(sub, email) {
+  const app = initializeApp({ projectId: 'demo-spotsy', apiKey: 'demo-key' }, sub);
+  apps.push(app);
+  const auth = getAuth(app);
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  const db = getFirestore(app);
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  const token = JSON.stringify({ sub, email, email_verified: true, name: sub });
+  const { user } = await signInWithCredential(auth, GoogleAuthProvider.credential(token));
+  const uid = user.uid;
+  await setDoc(doc(db, 'users', uid), {
+    uid,
+    displayName: sub,
+    role: 'user',
+    experienceLevel: 'Intermediate',
+    preferredCourse: 'loriella-park',
+    createdAt: now,
+    updatedAt: now,
+  });
+  await setDoc(doc(db, 'users_private', uid), { uid, email, updatedAt: now });
+  return { db, uid, email };
+}
+const denied = (task) => assert.rejects(task, { code: 'permission-denied' });
+const office = (who) => doc(who.db, 'clubLeadership', 'president');
+const list = (who, name) => getDocsFromServer(collection(who.db, name));
+setLogLevel('silent');
+try {
+  const site = await account('builder', maintainer);
+  const president = await account('office', 'office@example.test');
+  const player = await account('player', 'player@example.test');
+  await denied(list(president, 'leaguePayments'));
+  await denied(setDoc(office(player), { email: player.email }));
+  await setDoc(office(site), { email: president.email });
+  await denied(getDocFromServer(office(player)));
+  await denied(list(player, 'clubLeadership'));
+  await denied(setDoc(office(president), { email: player.email }));
+  await denied(deleteDoc(office(president)));
+  await denied(updateDoc(doc(president.db, 'users', president.uid), { role: 'club_admin' }));
+  await denied(updateDoc(doc(president.db, 'users', player.uid), { role: 'moderator' }));
+  await denied(getDocFromServer(doc(president.db, 'users_private', player.uid)));
+  await denied(list(president, 'users_private'));
+  await list(site, 'users_private');
+  for (const name of ['leagueState', 'leagueCards', 'leagueImports']) {
+    await denied(deleteDoc(doc(president.db, name, 'test')));
+  }
+  const sample = {
+    title: 'Test',
+    category: 'League',
+    courseId: 'loriella-park',
+    layout: '',
+    startDateTime: now,
+    description: 'Practice',
+    officialUrl: '',
+    isDemo: true,
+    isOfficial: false,
+    createdBy: president.uid,
+    createdAt: now,
+  };
+  await denied(setDoc(doc(president.db, 'events', 'demo-thursday-league'), sample));
+  await setDoc(doc(site.db, 'events', 'demo-thursday-league'), { ...sample, createdBy: site.uid });
+  await deleteDoc(doc(site.db, 'events', 'demo-thursday-league'));
+  console.log('PASS private profiles, roles, sample events and league archives restricted');
+  const signup = { uid: player.uid, email: player.email, createdAt: now };
+  await setDoc(doc(player.db, 'announcementSubscriptions', player.uid), signup);
+  await setDoc(doc(player.db, 'beginnerSignups', player.uid), {
+    ...signup,
+    name: 'Player',
+    experience: 'Brand New / First Time',
+    interest: 'Interested in joining MA4 / Novice league',
+  });
+  for (const name of ['beginnerSignups', 'announcementSubscriptions']) {
+    assert.equal((await list(president, name)).docs[0].data().email, player.email);
+    await denied(list(player, name));
+  }
+  const round = {
+    courseId: 'loriella-park',
+    layout: 'White',
+    teeTime: now,
+    organizerId: player.uid,
+    organizerName: 'player',
+    maxCapacity: 4,
+    participantIds: [player.uid],
+    participantNames: { [player.uid]: 'player' },
+    pace: 'Standard',
+    isBeginnerFriendly: true,
+    notes: '',
+    status: 'open',
+    createdAt: now,
+  };
+  await setDoc(doc(player.db, 'rounds', 'outing'), round);
+  await updateDoc(doc(president.db, 'rounds', 'outing'), { status: 'cancelled' });
+  await deleteDoc(doc(president.db, 'rounds', 'outing'));
+  await list(president, 'leaguePayments');
+  await setDoc(office(site), { email: player.email });
+  await denied(list(president, 'leaguePayments'));
+  await list(player, 'leaguePayments');
+  await deleteDoc(office(site));
+  await denied(list(player, 'leaguePayments'));
+  await list(site, 'leaguePayments');
+  console.log('PASS club contacts, moderation, succession and revocation enforced in rules');
+} finally {
+  await Promise.all(apps.map((app) => deleteApp(app)));
+}

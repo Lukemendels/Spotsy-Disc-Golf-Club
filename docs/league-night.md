@@ -1,6 +1,6 @@
 # Thursday league rehearsal
 
-This run uses eleven fictional players and a UDisc-format workbook. It exercises a single league night with an organizer and three separate player browser sessions.
+This run uses eleven fictional players and a UDisc-format workbook. It exercises a single league night with a site maintainer, a separate club president and three player browser sessions. The maintainer assigns the president, who adds and removes a calendar event and runs the entire league. The maintainer removes access after the round and checks the saved scores.
 
 ## What to look for
 
@@ -20,15 +20,34 @@ Use Node 24, Java 21 and a clean checkout. Start with fresh emulators. The test 
 ```sh
 npm ci
 npx playwright install chromium
+npx --yes firebase-tools@14.22.0 emulators:exec --project demo-spotsy --only auth,firestore --config firebase.demo.json "node tests/club-access.mjs"
 npx --yes firebase-tools@14.22.0 emulators:exec --project demo-spotsy --only auth,firestore --config firebase.demo.json "node tests/league-night.mjs"
 ```
 
 An existing Chromium executable can be selected with BROWSER_EXECUTABLE. The test starts a local Vite server and uses a test-only transform to replace the Google account chooser and connect to the local Auth and Firestore emulators. It loads the repository rules against the emulator default database, blocks off-machine requests from the browser, and disables service workers. There is no test sign-in option in the deployed app.
 
-For the separate signed-out check, run `npm run build`, then `npm run preview -- --host 127.0.0.1` in one terminal and `npm run test:browser` in another. For a Pages build, set DEMO_URL to the full preview URL including the project path and trailing slash. This replaces the old smoke test that expected local demo personas. Casual-round management and event creation are outside this league test.
+For the separate signed-out check, run `npm run build`, then `npm run preview -- --host 127.0.0.1` in one terminal and `npm run test:browser` in another. For a Pages build, set DEMO_URL to the full preview URL including the project path and trailing slash. This replaces the old smoke test that expected local demo personas. The separate access test checks database permissions directly, including round moderation, signup contacts, role changes and private account records.
+
+## President access
+
+The maintainer and president can both run league night, manage events, moderate rounds and read volunteer or player contact information submitted through the beginner and newsletter forms. The president can remove events and round posts after confirmation. Only the site maintainer can change the assignment, use practice tools or administer other users’ login profiles. Neither role grants hosting, repository or cloud console credentials.
+
+**Release order for the site maintainer**
+
+1. Verify the target against `firebase-applet-config.json` and the existing production database. Compare deployed rules with the repository before replacing them. The production project is `omega-synapse-v4flp` and the named database is `spotsy-disc-golf-db`. Ignore the historical target in the old Antigravity notes.
+2. Publish the reviewed rules to that database using the club configuration. The Pages workflow only publishes the web app. The emulator configuration must never be used for a live deployment.
+
+   ```sh
+   npx --yes firebase-tools@14.22.0 deploy --project omega-synapse-v4flp --only firestore:rules --config firebase.club.json
+   ```
+
+3. Release the reviewed site. Sign in as the site maintainer and open **Manage club → President access**. Enter the president’s Google email and verify it in the confirmation. No invitation or password is generated.
+4. The president signs in with the assigned Google account and sees **Manage club** and **Run league night**. Verify the president cannot see **Practice data** or **President access**.
+5. Use **Replace president** or **Remove access** when the office changes. Replacement removes the prior grant in one transaction and leaves all club records in place.
+
+The only assignment is `clubLeadership/president`. Its email stays out of source control and the shipped app. Rules use verified Google identity and the current grant. Stored profile roles do not confer any access. With no grant, the maintainer still manages the club.
 
 ## Before a club rollout
 
-- Only the configured verified account has organizer access. A second organizer needs an approved role in both app and rules. Do not share a login.
 - The league still uses one fixed event record. A calendar event does not create a new roster. Add dated events with separate check-in links and preserved history before running back-to-back weeks.
 - Verify a real Google sign-in, a physical QR scan, deployed rules and indexes on the named database, and a returning phone with a cached app. Use a separate test project and a representative club export. The rehearsal does not verify real payments or an actual UDisc account.

@@ -22,9 +22,11 @@ rules_version = '2';
 // - leagueImports/{importId}: id, eventId, filename, importedAt, importedBy
 //
 // Access Matrix:
-// - Single bootstrapped admin: request.auth.token.email == 'lukemendelsohn@gmail.com' && request.auth.token.email_verified == true
-// - users: get=owner/admin; list=admin; create=owner(role=='user' or admin); update=owner(role immutable) or admin; delete=owner or admin
-// - users_private: get=owner/admin; list=admin; create/update=owner(email verified & matches token email); delete=owner or admin
+// - Admin below means site maintainer or current club president. Profile.role never grants privileges.
+// - clubLeadership/president: only maintainer writes, verified Google account can query its own assignment.
+// - Only maintainer can publish sample data or delete league state, card, and import documents.
+// - users: owner (role immutable) or site maintainer. List and cross-account administration are maintainer only.
+// - users_private: owner or site maintainer. Writes require matching verified owner email.
 // - events: get/list=auth; create/update/delete=admin
 // - rounds: get/list=auth; create=auth(organizerId==uid, solo open, displayName verified); update=organizer/admin(details/capacity-consistent status) or peer join/leave(non-organizer); delete=admin
 // - rounds/{roundId}/messages: get/list=admin or participant; create=participant(senderName==participantNames[uid]) or non-participant admin(displayName verified) on active round; update=none; delete=admin or sender on active round
@@ -35,13 +37,13 @@ rules_version = '2';
 // - pendingClaimByUid: get=owner/admin; list=admin; create=owner(atomic with pending accountClaims); update=none; delete=admin(when linked claim is resolved/deleted)
 // - guestClaimsDir: get/list=admin or auth(claimable==true); create/update/delete=admin
 // - udiscMappings: get/list=admin or owner; create=admin or owner(atomic with leagueMembers, active==true, username==member.udiscUsername, reviewedAt=='member profile entry'); update=admin or owner(idempotent no-op only on current active 'member profile entry' handle); delete=admin or owner(only active 'member profile entry', member handle changed/cleared)
-// - leagueState: get/list=auth; create/update/delete=admin
-// - leagueCards: get/list/create/update/delete=admin
+// - leagueState: get/list=auth; create/update=admin; delete=maintainer
+// - leagueCards: get/list/create/update=admin; delete=maintainer
 // - leagueAttendance: get/list=admin or owner; create=admin or owner(member complete, leagueState exists & unlocked & !hasResults, memberName matches profile, deterministic ID); update=admin or owner(unlocked & !hasResults, memberName matches profile); delete=admin
 // - leaguePayments: get/list=admin or owner; create/update/delete=admin (confirmedBy==uid on create, parent leagueAttendance exists with matching eventId and ownerUid on create/update, confirmedBy immutable on update)
 // - accountClaims: get/list=admin or requester; create=auth(pending, guest+unclaimed member, deterministic uid__memberId, requesterName verified, atomic pendingClaimByUid lock); update=admin(pending->approved/rejected only, reviewedAt non-empty, deletes pendingClaimByUid lock); delete=admin(clears pendingClaimByUid lock if pending)
 // - leagueResults: get/list/create/update/delete=admin (deterministic eventId__memberId ID, importId must exist in leagueImports with matching eventId)
-// - leagueImports: get/list/create/update/delete=admin (importedBy==uid on create, immutable on update)
+// - leagueImports: delete=maintainer; get/list/create/update=admin (importedBy==uid on create, immutable on update)
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -53,10 +55,33 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    function isAdmin() {
+    function verifiedGoogle() {
       return isAuthenticated()
-        && request.auth.token.email == 'lukemendelsohn@gmail.com'
-        && request.auth.token.email_verified == true;
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email is string;
+    }
+
+    function isSiteMaintainer() {
+      return verifiedGoogle() && request.auth.token.email.lower() == 'lukemendelsohn@gmail.com';
+    }
+
+    function canManageClub() {
+      let president = /databases/$(database)/documents/clubLeadership/president;
+      return isSiteMaintainer() || (verifiedGoogle()
+        && exists(president)
+        && get(president).data.email == request.auth.token.email.lower());
+    }
+
+    match /clubLeadership/{office} {
+      allow get, list: if isSiteMaintainer()
+        || (verifiedGoogle() && resource.data.email == request.auth.token.email.lower());
+      allow create, update: if isSiteMaintainer() && office == 'president'
+        && request.resource.data.keys().hasOnly(['email'])
+        && isValidEmail(request.resource.data.email)
+        && request.resource.data.email == request.resource.data.email.lower()
+        && request.resource.data.email != request.auth.token.email.lower();
+      allow delete: if isSiteMaintainer() && office == 'president';
     }
 
     function hasRequiredFields(data, fields) {
@@ -439,20 +464,20 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isOwner(userId) || isAdmin();
-      allow list: if isAdmin();
+      allow get: if isOwner(userId) || isSiteMaintainer();
+      allow list: if isSiteMaintainer();
       allow create: if isOwner(userId)
         && isValidUser(request.resource.data, userId)
-        && (request.resource.data.role == 'user' || isAdmin());
+        && (request.resource.data.role == 'user' || isSiteMaintainer());
       allow update: if isValidUser(request.resource.data, userId)
         && areImmutableFieldsUnchanged(['uid', 'createdAt'])
-        && ((isOwner(userId) && areImmutableFieldsUnchanged(['role'])) || isAdmin());
-      allow delete: if isOwner(userId) || isAdmin();
+        && ((isOwner(userId) && areImmutableFieldsUnchanged(['role'])) || isSiteMaintainer());
+      allow delete: if isOwner(userId) || isSiteMaintainer();
     }
 
     match /users_private/{userId} {
-      allow get: if isOwner(userId) || isAdmin();
-      allow list: if isAdmin();
+      allow get: if isOwner(userId) || isSiteMaintainer();
+      allow list: if isSiteMaintainer();
       allow create: if isOwner(userId)
         && request.auth.token.email_verified == true
         && request.resource.data.email == request.auth.token.email
@@ -462,24 +487,27 @@ service cloud.firestore {
         && request.resource.data.email == request.auth.token.email
         && areImmutableFieldsUnchanged(['uid'])
         && isValidUserPrivate(request.resource.data, userId);
-      allow delete: if isOwner(userId) || isAdmin();
+      allow delete: if isOwner(userId) || isSiteMaintainer();
     }
 
     match /events/{eventId} {
       allow get, list: if isAuthenticated();
-      allow create: if isAdmin()
+      allow create: if canManageClub()
         && isValidEvent(request.resource.data)
+        && (!request.resource.data.isDemo || isSiteMaintainer())
         && request.resource.data.createdBy == request.auth.uid;
-      allow update: if isAdmin()
+      allow update: if canManageClub()
         && isValidEvent(request.resource.data)
+        && (!request.resource.data.isDemo || isSiteMaintainer())
         && areImmutableFieldsUnchanged(['createdBy', 'createdAt']);
-      allow delete: if isAdmin();
+      allow delete: if canManageClub();
     }
 
     match /rounds/{roundId} {
       allow get, list: if isAuthenticated();
       allow create: if isAuthenticated()
         && isValidRound(request.resource.data)
+        && (roundId != 'round-1' || isSiteMaintainer())
         && request.resource.data.organizerId == request.auth.uid
         && matchesUserDisplayName(request.resource.data.organizerName)
         && request.resource.data.participantIds == [request.auth.uid]
@@ -491,9 +519,9 @@ service cloud.firestore {
         && isValidRound(request.resource.data)
         && areImmutableFieldsUnchanged(['organizerId', 'organizerName', 'createdAt'])
         && (
-          ((resource.data.organizerId == request.auth.uid || isAdmin())
+          ((resource.data.organizerId == request.auth.uid || canManageClub())
             && areImmutableFieldsUnchanged(['participantIds', 'participantNames'])
-            && (isAdmin() || resource.data.status in ['open', 'full'])
+            && (canManageClub() || resource.data.status in ['open', 'full'])
             && ((request.resource.data.status == 'open' && request.resource.data.participantIds.size() < request.resource.data.maxCapacity)
               || (request.resource.data.status == 'full' && request.resource.data.participantIds.size() == request.resource.data.maxCapacity)
               || request.resource.data.status in ['completed', 'cancelled']))
@@ -521,21 +549,21 @@ service cloud.firestore {
             && request.resource.data.participantNames.diff(resource.data.participantNames).changedKeys().size() == 0
             && request.resource.data.status == 'open')
         );
-      allow delete: if isAdmin();
+      allow delete: if canManageClub();
 
       match /messages/{messageId} {
-        allow get, list: if isAdmin() || (isAuthenticated() && isRoundParticipant(roundId));
+        allow get, list: if canManageClub() || (isAuthenticated() && isRoundParticipant(roundId));
         allow create: if isAuthenticated()
           && isValidMessage(request.resource.data)
           && request.resource.data.senderId == request.auth.uid
           && isRoundActive(roundId)
           && ((isRoundParticipant(roundId)
               && request.resource.data.senderName == get(roundPath(roundId)).data.participantNames[request.auth.uid])
-            || (isAdmin()
+            || (canManageClub()
               && !isRoundParticipant(roundId)
               && matchesUserDisplayName(request.resource.data.senderName)));
         allow update: if false;
-        allow delete: if isAdmin()
+        allow delete: if canManageClub()
           || (isAuthenticated()
             && resource.data.senderId == request.auth.uid
             && isRoundActive(roundId));
@@ -543,8 +571,8 @@ service cloud.firestore {
     }
 
     match /beginnerSignups/{signupId} {
-      allow get: if isOwner(signupId) || isAdmin();
-      allow list: if isAdmin();
+      allow get: if isOwner(signupId) || canManageClub();
+      allow list: if canManageClub();
       allow create: if isOwner(signupId)
         && request.auth.token.email_verified == true
         && request.resource.data.email == request.auth.token.email
@@ -554,12 +582,12 @@ service cloud.firestore {
         && request.resource.data.email == request.auth.token.email
         && areImmutableFieldsUnchanged(['uid', 'createdAt'])
         && isValidBeginnerSignup(request.resource.data, signupId);
-      allow delete: if isOwner(signupId) || isAdmin();
+      allow delete: if isOwner(signupId) || canManageClub();
     }
 
     match /announcementSubscriptions/{subId} {
-      allow get: if isOwner(subId) || isAdmin();
-      allow list: if isAdmin();
+      allow get: if isOwner(subId) || canManageClub();
+      allow list: if canManageClub();
       allow create: if isOwner(subId)
         && request.auth.token.email_verified == true
         && request.resource.data.email == request.auth.token.email
@@ -569,16 +597,16 @@ service cloud.firestore {
         && request.resource.data.email == request.auth.token.email
         && isValidSubscription(request.resource.data, subId)
         && areImmutableFieldsUnchanged(['uid', 'createdAt']);
-      allow delete: if isOwner(subId) || isAdmin();
+      allow delete: if isOwner(subId) || canManageClub();
     }
 
     match /leagueMembers/{memberId} {
-      allow get: if isAdmin()
+      allow get: if canManageClub()
         || (isAuthenticated() && resource != null && resource.data.authUid == request.auth.uid);
-      allow list: if isAdmin()
+      allow list: if canManageClub()
         || (isAuthenticated() && resource.data.authUid == request.auth.uid);
       allow create: if isValidLeagueMember(request.resource.data, memberId)
-        && (isAdmin()
+        && (canManageClub()
           || (isAuthenticated()
             && memberId == request.auth.uid
             && request.resource.data.authUid == request.auth.uid
@@ -593,7 +621,7 @@ service cloud.firestore {
                 && getAfter(udiscMappingPath(request.resource.data.udiscUsername)).data.active == true))));
       allow update: if isValidLeagueMember(request.resource.data, memberId)
         && areImmutableFieldsUnchanged(['id', 'createdAt'])
-        && (isAdmin()
+        && (canManageClub()
           || (isAuthenticated()
             && resource.data.authUid == request.auth.uid
             && areImmutableFieldsUnchanged(['authUid', 'guest'])
@@ -610,58 +638,58 @@ service cloud.firestore {
                 && getAfter(udiscMappingPath(request.resource.data.udiscUsername)).data.ownerUid == request.auth.uid
                 && getAfter(udiscMappingPath(request.resource.data.udiscUsername)).data.memberId == memberId
                 && getAfter(udiscMappingPath(request.resource.data.udiscUsername)).data.active == true))));
-      allow delete: if isAdmin();
+      allow delete: if canManageClub();
     }
 
     match /leagueMemberByUid/{uid} {
-      allow get: if isOwner(uid) || isAdmin();
-      allow list: if isAdmin();
+      allow get: if isOwner(uid) || canManageClub();
+      allow list: if canManageClub();
       allow create: if isValidLeagueMemberByUid(request.resource.data, uid)
-        && (isAdmin()
+        && (canManageClub()
           || (isOwner(uid)
             && request.resource.data.memberId == uid
             && existsAfter(memberPath(uid))
             && getAfter(memberPath(uid)).data.authUid == uid));
-      allow update: if isAdmin()
+      allow update: if canManageClub()
         && isValidLeagueMemberByUid(request.resource.data, uid)
         && areImmutableFieldsUnchanged(['uid']);
-      allow delete: if isAdmin();
+      allow delete: if canManageClub();
     }
 
     match /pendingClaimByUid/{uid} {
-      allow get: if isOwner(uid) || isAdmin();
-      allow list: if isAdmin();
+      allow get: if isOwner(uid) || canManageClub();
+      allow list: if canManageClub();
       allow create: if isOwner(uid)
         && isValidPendingClaimByUid(request.resource.data, uid)
         && existsAfter(claimPath(request.resource.data.claimId))
         && getAfter(claimPath(request.resource.data.claimId)).data.authId == uid
         && getAfter(claimPath(request.resource.data.claimId)).data.status == 'pending';
       allow update: if false;
-      allow delete: if isAdmin()
+      allow delete: if canManageClub()
         && (!existsAfter(claimPath(resource.data.claimId))
           || getAfter(claimPath(resource.data.claimId)).data.status != 'pending');
     }
 
     match /guestClaimsDir/{memberId} {
-      allow get: if isAdmin()
+      allow get: if canManageClub()
         || (isAuthenticated() && resource != null && resource.data.claimable == true);
-      allow list: if isAdmin()
+      allow list: if canManageClub()
         || (isAuthenticated() && resource.data.claimable == true);
-      allow create: if isAdmin()
+      allow create: if canManageClub()
         && isValidGuestClaimsDir(request.resource.data, memberId);
-      allow update: if isAdmin()
+      allow update: if canManageClub()
         && isValidGuestClaimsDir(request.resource.data, memberId)
         && areImmutableFieldsUnchanged(['id']);
-      allow delete: if isAdmin();
+      allow delete: if canManageClub();
     }
 
     match /udiscMappings/{usernameKey} {
-      allow get: if isAdmin()
+      allow get: if canManageClub()
         || (isAuthenticated() && resource != null && resource.data.ownerUid == request.auth.uid);
-      allow list: if isAdmin()
+      allow list: if canManageClub()
         || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
       allow create: if isValidUdiscMapping(request.resource.data, usernameKey)
-        && (isAdmin()
+        && (canManageClub()
           || (isAuthenticated()
             && request.resource.data.ownerUid == request.auth.uid
             && request.resource.data.active == true
@@ -671,7 +699,7 @@ service cloud.firestore {
             && request.resource.data.username == getAfter(memberPath(request.resource.data.memberId)).data.udiscUsername));
       allow update: if isValidUdiscMapping(request.resource.data, usernameKey)
         && areImmutableFieldsUnchanged(['username'])
-        && (isAdmin()
+        && (canManageClub()
           || (isAuthenticated()
             && resource.data.ownerUid == request.auth.uid
             && resource.data.reviewedAt == 'member profile entry'
@@ -680,7 +708,7 @@ service cloud.firestore {
             && existsAfter(memberPath(request.resource.data.memberId))
             && getAfter(memberPath(request.resource.data.memberId)).data.authUid == request.auth.uid
             && request.resource.data.username == getAfter(memberPath(request.resource.data.memberId)).data.udiscUsername));
-      allow delete: if isAdmin()
+      allow delete: if canManageClub()
         || (isAuthenticated()
           && resource.data.ownerUid == request.auth.uid
           && resource.data.reviewedAt == 'member profile entry'
@@ -691,32 +719,32 @@ service cloud.firestore {
 
     match /leagueState/{eventId} {
       allow get, list: if isAuthenticated();
-      allow create: if isAdmin()
+      allow create: if canManageClub()
         && isValidLeagueState(request.resource.data, eventId);
-      allow update: if isAdmin()
+      allow update: if canManageClub()
         && isValidLeagueState(request.resource.data, eventId)
         && areImmutableFieldsUnchanged(['eventId']);
-      allow delete: if isAdmin();
+      allow delete: if isSiteMaintainer();
     }
 
     match /leagueCards/{eventId} {
-      allow get, list: if isAdmin();
-      allow create: if isAdmin()
+      allow get, list: if canManageClub();
+      allow create: if canManageClub()
         && isValidLeagueCards(request.resource.data, eventId);
-      allow update: if isAdmin()
+      allow update: if canManageClub()
         && isValidLeagueCards(request.resource.data, eventId)
         && areImmutableFieldsUnchanged(['eventId']);
-      allow delete: if isAdmin();
+      allow delete: if isSiteMaintainer();
     }
 
     match /leagueAttendance/{attendanceId} {
-      allow get: if isAdmin()
+      allow get: if canManageClub()
         || (isAuthenticated() && resource != null && resource.data.ownerUid == request.auth.uid);
-      allow list: if isAdmin()
+      allow list: if canManageClub()
         || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
       allow create: if isValidAttendance(request.resource.data, attendanceId)
         && attendanceId == request.resource.data.eventId + '__' + request.resource.data.memberId
-        && (isAdmin()
+        && (canManageClub()
           || (isAuthenticated()
             && request.resource.data.ownerUid == request.auth.uid
             && memberReadyForCheckIn(request.resource.data.memberId)
@@ -724,40 +752,40 @@ service cloud.firestore {
             && canMemberModifyAttendance(request.resource.data.eventId)));
       allow update: if isValidAttendance(request.resource.data, attendanceId)
         && areImmutableFieldsUnchanged(['id', 'eventId', 'memberId', 'checkedInAt'])
-        && (isAdmin()
+        && (canManageClub()
           || (isAuthenticated()
             && resource.data.ownerUid == request.auth.uid
             && areImmutableFieldsUnchanged(['ownerUid'])
             && memberReadyForCheckIn(resource.data.memberId)
             && request.resource.data.memberName == get(memberPath(resource.data.memberId)).data.name
             && canMemberModifyAttendance(resource.data.eventId)));
-      allow delete: if isAdmin();
+      allow delete: if canManageClub();
     }
 
     match /leaguePayments/{attendanceId} {
-      allow get: if isAdmin()
+      allow get: if canManageClub()
         || (isAuthenticated() && resource != null && resource.data.ownerUid == request.auth.uid);
-      allow list: if isAdmin()
+      allow list: if canManageClub()
         || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
-      allow create: if isAdmin()
+      allow create: if canManageClub()
         && isValidPayment(request.resource.data, attendanceId)
         && request.resource.data.confirmedBy == request.auth.uid
         && existsAfter(/databases/$(database)/documents/leagueAttendance/$(attendanceId))
         && getAfter(/databases/$(database)/documents/leagueAttendance/$(attendanceId)).data.eventId == request.resource.data.eventId
         && request.resource.data.ownerUid == getAfter(/databases/$(database)/documents/leagueAttendance/$(attendanceId)).data.ownerUid;
-      allow update: if isAdmin()
+      allow update: if canManageClub()
         && isValidPayment(request.resource.data, attendanceId)
         && areImmutableFieldsUnchanged(['attendanceId', 'eventId', 'confirmedBy'])
         && existsAfter(/databases/$(database)/documents/leagueAttendance/$(attendanceId))
         && getAfter(/databases/$(database)/documents/leagueAttendance/$(attendanceId)).data.eventId == request.resource.data.eventId
         && request.resource.data.ownerUid == getAfter(/databases/$(database)/documents/leagueAttendance/$(attendanceId)).data.ownerUid;
-      allow delete: if isAdmin();
+      allow delete: if canManageClub();
     }
 
     match /accountClaims/{claimId} {
-      allow get: if isAdmin()
+      allow get: if canManageClub()
         || (isAuthenticated() && resource != null && resource.data.authId == request.auth.uid);
-      allow list: if isAdmin()
+      allow list: if canManageClub()
         || (isAuthenticated() && resource.data.authId == request.auth.uid);
       allow create: if isAuthenticated()
         && isValidClaim(request.resource.data, claimId)
@@ -770,42 +798,42 @@ service cloud.firestore {
         && !exists(pendingClaimPath(request.auth.uid))
         && existsAfter(pendingClaimPath(request.auth.uid))
         && getAfter(pendingClaimPath(request.auth.uid)).data.claimId == claimId;
-      allow update: if isAdmin()
+      allow update: if canManageClub()
         && isValidClaim(request.resource.data, claimId)
         && resource.data.status == 'pending'
         && request.resource.data.status in ['approved', 'rejected']
         && request.resource.data.reviewedAt != ''
         && !existsAfter(pendingClaimPath(resource.data.authId))
         && areImmutableFieldsUnchanged(['id', 'authId', 'requesterName', 'memberId', 'createdAt']);
-      allow delete: if isAdmin()
+      allow delete: if canManageClub()
         && (resource.data.status != 'pending' || !existsAfter(pendingClaimPath(resource.data.authId)));
     }
 
     match /leagueResults/{resultId} {
-      allow get, list: if isAdmin();
-      allow create: if isAdmin()
+      allow get, list: if canManageClub();
+      allow create: if canManageClub()
         && isValidResult(request.resource.data)
         && resultId == request.resource.data.eventId + '__' + request.resource.data.memberId
         && existsAfter(/databases/$(database)/documents/leagueImports/$(request.resource.data.importId))
         && getAfter(/databases/$(database)/documents/leagueImports/$(request.resource.data.importId)).data.eventId == request.resource.data.eventId;
-      allow update: if isAdmin()
+      allow update: if canManageClub()
         && isValidResult(request.resource.data)
         && resultId == request.resource.data.eventId + '__' + request.resource.data.memberId
         && areImmutableFieldsUnchanged(['eventId', 'memberId'])
         && existsAfter(/databases/$(database)/documents/leagueImports/$(request.resource.data.importId))
         && getAfter(/databases/$(database)/documents/leagueImports/$(request.resource.data.importId)).data.eventId == request.resource.data.eventId;
-      allow delete: if isAdmin();
+      allow delete: if canManageClub();
     }
 
     match /leagueImports/{importId} {
-      allow get, list: if isAdmin();
-      allow create: if isAdmin()
+      allow get, list: if canManageClub();
+      allow create: if canManageClub()
         && isValidImport(request.resource.data, importId)
         && request.resource.data.importedBy == request.auth.uid;
-      allow update: if isAdmin()
+      allow update: if canManageClub()
         && isValidImport(request.resource.data, importId)
         && areImmutableFieldsUnchanged(['id', 'eventId', 'importedAt', 'importedBy']);
-      allow delete: if isAdmin();
+      allow delete: if isSiteMaintainer();
     }
 
     match /{document=**} {

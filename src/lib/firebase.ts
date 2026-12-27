@@ -3,18 +3,19 @@ import { getAuth, GoogleAuthProvider, type User } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-export const ADMIN_EMAIL = 'lukemendelsohn@gmail.com';
+export const MAINTAINER_EMAIL = 'lukemendelsohn@gmail.com';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
-export function isAdminUser(user: User | null | undefined): boolean {
+export function isSiteMaintainer(user: User | null | undefined): boolean {
   return Boolean(
     user &&
       user.emailVerified &&
-      user.email?.toLowerCase() === ADMIN_EMAIL,
+      user.providerData.some(provider => provider.providerId === 'google.com') &&
+      user.email?.toLowerCase() === MAINTAINER_EMAIL,
   );
 }
 

@@ -114,7 +114,7 @@ function AppContent() {
     { id: "leadership", label: "Leadership", icon: UserCheck },
   ];
 
-  if (isAdmin) navItems.push({ id: "admin", label: "Admin Panel", icon: ShieldAlert });
+  if (isAdmin) navItems.push({ id: "admin", label: "Manage club", icon: ShieldAlert });
 
   return (
     <div className="flex h-dvh text-slate-900 w-full bg-slate-50 text-slate-800 overflow-hidden font-sans">
@@ -161,7 +161,7 @@ function AppContent() {
           {activeTab === "join" && <JoinClubPage />}
           {activeTab === "courses" && <CoursesPage courses={courses} events={events} onNavigateToEvents={() => setActiveTab("events")} />}
           {activeTab === "leadership" && <LeadershipPage officers={officers} />}
-          {activeTab === "admin" && <AdminPage events={events} rounds={rounds} courses={courses} officers={officers} />}
+          {activeTab === "admin" && <AdminPage key={user?.uid} events={events} rounds={rounds} courses={courses} officers={officers} />}
           <PWAInstaller />
         </div>
 

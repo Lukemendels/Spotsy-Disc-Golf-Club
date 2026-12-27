@@ -19,7 +19,7 @@ const nav = (name) => page.locator('aside nav').getByRole('button', { name, exac
 async function checkScreen() {
   assert.doesNotMatch(
     await page.locator('body').innerText(),
-    /Firestore|Firebase|sample-thursday|member ID|\bUID\b|prototype|synthetic|local data only|Run league night|Admin Panel/i,
+    /Firestore|Firebase|sample-thursday|member ID|\bUID\b|prototype|synthetic|local data only|Run league night|Manage club/i,
   );
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }

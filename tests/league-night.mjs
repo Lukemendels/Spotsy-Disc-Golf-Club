@@ -13,7 +13,7 @@ const browser = await chromium.launch({
   executablePath: process.env.BROWSER_EXECUTABLE || undefined,
   args: ['--disable-gpu'],
 });
-const staffEmail = fs.readFileSync('src/lib/firebase.ts', 'utf8').match(/ADMIN_EMAIL = '([^']+)'/)[1];
+const staffEmail = fs.readFileSync('src/lib/firebase.ts', 'utf8').match(/MAINTAINER_EMAIL = '([^']+)'/)[1];
 const button = (page, name) => page.getByRole('button', { name, exact: true }).first();
 const wait = (page, text) => page.getByText(text, { exact: false }).filter({ visible: true }).first().waitFor();
 async function phoneView(page, name, selector) {
@@ -69,7 +69,9 @@ async function visit(identity, path, width) {
     if (m.type() === 'error') errors.push(m.text().slice(0, 160));
   });
   await page.addInitScript((person) => sessionStorage.setItem('league-test', JSON.stringify(person)), identity);
-  const time = { organizer: '17:15', playerone: '17:22', playertwo: '17:25', guest: '17:41' }[identity.sub];
+  const time = { builder: '17:10', organizer: '17:15', playerone: '17:22', playertwo: '17:25', guest: '17:41' }[
+    identity.sub
+  ];
   await page.clock.setFixedTime(new Date('2026-12-17T' + time + ':00-05:00'));
   await page.goto(path);
   await checkCopy(page);
@@ -96,7 +98,36 @@ async function checkIn(page, division, tag, other, ace = false) {
   await button(page, 'Check in for league').click();
 }
 try {
-  const bob = await visit({ sub: 'organizer', email: staffEmail, name: 'League Organizer' }, base, 1400);
+  const maintainer = await visit({ sub: 'builder', email: staffEmail, name: 'Site Builder' }, base, 1400);
+  const presidentEmail = 'president@example.test';
+  const bob = await visit({ sub: 'organizer', email: presidentEmail, name: 'League Organizer' }, base, 1400);
+  await wait(bob, 'League Organizer');
+  assert.equal(await button(bob, 'Manage club').count(), 0);
+  await button(maintainer, 'Manage club').click();
+  await button(maintainer, 'Practice data').waitFor();
+  await button(maintainer, 'President access').click();
+  await maintainer.getByLabel('President’s Google email').fill(presidentEmail);
+  maintainer.once('dialog', (d) => d.accept());
+  await button(maintainer, 'Give president access').click();
+  await wait(maintainer, presidentEmail);
+  await button(bob, 'Manage club').click();
+  await button(bob, 'Beginner Signups').click();
+  await wait(bob, 'No beginner signups');
+  await button(bob, 'Newsletter Emails').click();
+  await wait(bob, 'No newsletter');
+  for (const name of ['Practice data', 'President access']) assert.equal(await button(bob, name).count(), 0);
+  await button(bob, 'New Club Event').click();
+  await bob.getByPlaceholder('e.g., Thursday Night League').fill('Club workday');
+  await bob.locator('input[type=date]').fill('2026-12-19');
+  await bob.locator('textarea').fill('Meet at the practice basket.');
+  await button(bob, 'Save Event').click();
+  await button(bob, 'Manage Events (1)').click();
+  await bob.getByRole('heading', { name: 'Club workday' }).waitFor();
+  await button(maintainer, 'Manage Events (1)').waitFor();
+  bob.once('dialog', (d) => d.accept());
+  await button(bob, 'Delete').click();
+  await button(maintainer, 'Manage Events (0)').waitFor();
+  console.log('PASS president assignment, club controls and shared calendar create/delete');
   const ops = async () => button(bob, 'Run league night').click();
   await ops();
   await button(bob, 'Open check-in').waitFor();
@@ -239,6 +270,15 @@ try {
   await wait(bob, 'These scores are already saved');
   await checkCopy(bob);
   console.log('PASS real XLSX upload, 11 results, tag handoff, ace, persistence and repeat upload');
+  await button(bob, 'Dashboard').click();
+  maintainer.once('dialog', (d) => d.accept());
+  await button(maintainer, 'Remove access').click();
+  await wait(maintainer, 'No president assigned');
+  await button(bob, 'Run league night').waitFor({ state: 'detached' });
+  assert.equal(await button(bob, 'Manage club').count(), 0);
+  await button(maintainer, 'Run league night').click();
+  await wait(maintainer, '11 scores saved');
+  console.log('PASS live removal of the president role without changing scores or maintainer access');
   assert.deepEqual(errors, []);
 } catch (e) {
   console.error(e.message, errors);

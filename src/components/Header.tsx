@@ -12,7 +12,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ events, setActiveTab, mobileMenuOpen, setMobileMenuOpen }) => {
-  const { user, userProfile, isAdmin, loading, signInWithGoogle } = useAuth();
+  const { user, userProfile, isAdmin, isPresident, loading, signInWithGoogle } = useAuth();
 
 
   const upcoming = [...events]
@@ -33,7 +33,7 @@ export const Header: React.FC<HeaderProps> = ({ events, setActiveTab, mobileMenu
           {isAdmin && (
             <span className="text-amber-800 font-bold bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded text-[11px] flex items-center gap-1">
               <ShieldCheck className="w-3 h-3" />
-              <span>Organizer</span>
+              <span>{isPresident ? "President" : "Site maintainer"}</span>
             </span>
           )}
         </div>

@@ -22,7 +22,7 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab }) => {
-  const { user, userProfile, isAdmin, loading, signInWithGoogle, signOut } = useAuth();
+  const { user, userProfile, isAdmin, isPresident, loading, signInWithGoogle, signOut } = useAuth();
 
   const navItems = [
     { id: "member", label: "League check-in", icon: UserCheck },
@@ -37,7 +37,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab }) => 
     { id: "leadership", label: "Leadership", icon: UserCheck },
   ];
 
-  if (isAdmin) navItems.push({ id: "admin", label: "Admin Panel", icon: ShieldAlert });
+  if (isAdmin) navItems.push({ id: "admin", label: "Manage club", icon: ShieldAlert });
 
   const displayName = userProfile?.displayName || user?.displayName || "Member";
 
@@ -59,7 +59,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab }) => 
             <button key={item.id} onClick={() => setActiveTab(item.id)} className={`w-full flex items-center px-4 py-3 text-sm font-medium rounded-md transition-colors ${isActive ? item.id === "clubOps" ? "bg-amber-500 text-slate-950 border-l-4 border-amber-200 shadow-sm" : "bg-slate-800 text-white border-l-4 border-green-500 shadow-sm" : "text-slate-300 hover:bg-slate-800/70 hover:text-white"}`}>
               <Icon className={`w-4 h-4 mr-3 shrink-0 ${isActive && item.id !== "clubOps" ? "text-green-400" : ""}`} />
               <span>{item.label}</span>
-              {item.id === "admin" && <span className="ml-auto px-1.5 py-0.5 text-[9px] font-bold bg-amber-500 text-slate-950 rounded uppercase">Admin</span>}
             </button>
           );
         })}
@@ -75,7 +74,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab }) => 
                 </div>
                 <div className="text-xs">
                   <p className="font-semibold text-white max-w-[110px] truncate">{displayName}</p>
-                  <p className="text-slate-400 text-[10px]">{isAdmin ? "Club Admin" : "Member"}</p>
+                  <p className="text-slate-400 text-[10px]">{isPresident ? "Club president" : isAdmin ? "Site maintainer" : "Member"}</p>
                 </div>
               </div>
               <button onClick={() => void signOut()} title="Sign Out" className="text-slate-400 hover:text-rose-400 p-1.5 rounded hover:bg-slate-800 transition">
@@ -84,7 +83,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab }) => 
             </div>
             <button onClick={() => setActiveTab(isAdmin ? "admin" : "member")} className="w-full py-2 bg-green-600 hover:bg-green-500 text-white rounded text-xs font-bold transition-colors uppercase tracking-wider shadow-sm flex items-center justify-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{isAdmin ? "Admin Panel" : "My profile"}</span>
+              <span>{isAdmin ? "Manage club" : "My profile"}</span>
             </button>
           </div>
         ) : (

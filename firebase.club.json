@@ -1,0 +1,6 @@
+{
+  "firestore": {
+    "database": "spotsy-disc-golf-db",
+    "rules": "firestore.rules"
+  }
+}

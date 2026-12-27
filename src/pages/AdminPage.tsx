@@ -4,6 +4,7 @@ import { Course, Event, Officer, Round } from "../types";
 import { useAuth } from "../context/AuthContext";
 import { CreateEventModal } from "../components/CreateEventModal";
 import { LeagueOperationsDemo } from "../components/LeagueOperationsDemo";
+import { PresidentAccess } from "../components/PresidentAccess";
 import { seedFirestoreIfEmpty } from "../data/seedData";
 import { db, handleFirestoreError, OperationType } from "../lib/firebase";
 import { ShieldAlert, Plus, Trash2, RefreshCw, ShieldCheck, LogIn } from "lucide-react";
@@ -16,10 +17,10 @@ interface AdminPageProps {
   onRefresh?: () => void;
 }
 
-type AdminTab = "leagueOps" | "events" | "rounds" | "beginnerSignups" | "subs" | "seed";
+type AdminTab = "leagueOps" | "events" | "rounds" | "beginnerSignups" | "subs" | "seed" | "access";
 
 export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, onRefresh }) => {
-  const { user, isAdmin, signInWithGoogle, ensureUserProfile } = useAuth();
+  const { user, isAdmin, isMaintainer, signInWithGoogle, ensureUserProfile } = useAuth();
   const [isEventModalOpen, setIsEventModalOpen] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState<AdminTab>("leagueOps");
   const [beginnerSignups, setBeginnerSignups] = useState<any[]>([]);
@@ -69,7 +70,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
   };
 
   const handleDeleteEvent = async (eventId: string) => {
-    if (!confirm("Are you sure you want to delete this event?")) return;
+    if (!confirm("Delete this event from the club calendar? This cannot be undone.")) return;
     try {
       await deleteDoc(doc(db, "events", eventId));
       if (onRefresh) onRefresh();
@@ -79,7 +80,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
   };
 
   const handleDeleteRound = async (roundId: string) => {
-    if (!confirm("Are you sure you want to remove this casual round post?")) return;
+    if (!confirm("Remove this round and all its messages? This cannot be undone.")) return;
     try {
       const roundRef = doc(db, "rounds", roundId);
       await updateDoc(roundRef, { status: "cancelled" });
@@ -106,7 +107,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
   };
 
   const handleTriggerSeed = async () => {
-    if (!user || !isAdmin) return;
+    if (!user || !isMaintainer) return;
     try {
       const profile = await ensureUserProfile(user);
       await seedFirestoreIfEmpty(user, profile.displayName);
@@ -144,8 +145,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
     { id: "rounds", label: `Moderation / Rounds (${rounds.length})` },
     { id: "beginnerSignups", label: "Beginner Signups" },
     { id: "subs", label: "Newsletter Emails" },
-    { id: "seed", label: "Practice data" },
   ];
+  if (isMaintainer) tabs.push({ id: "access", label: "President access" }, { id: "seed", label: "Practice data" });
 
   return (
     <div className="space-y-6">
@@ -153,7 +154,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
         <div>
           <div className="flex items-center gap-1.5 text-amber-400 text-xs font-bold uppercase tracking-wider mb-1">
             <ShieldCheck className="w-4 h-4" />
-            <span>Spotsy Administration</span>
+            <span>Spotsy Disc Golf Club</span>
           </div>
           <h1 className="text-2xl font-extrabold tracking-tight">Club management</h1>
           <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-xl">
@@ -274,7 +275,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
         </div>
       )}
 
-      {activeSubTab === "seed" && (
+      {isMaintainer && activeSubTab === "access" && <PresidentAccess />}
+      {isMaintainer && activeSubTab === "seed" && (
         <div className="bg-white border border-slate-200 p-5 rounded-xl space-y-3 max-w-xl card-shadow">
           <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
             <RefreshCw className="w-5 h-5 text-amber-600" /> Sample listings
