@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { nightDate, clubDay } from "../lib/leagueDates";
 import { Course, Event } from "../types";
 import { useAuth } from "../context/AuthContext";
 import { CreateEventModal } from "../components/CreateEventModal";
@@ -18,7 +19,9 @@ export const EventsPage: React.FC<EventsPageProps> = ({ events, courses, onRefre
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   const categories = ["All", "League", "Tournament", "Beginner", "Meeting", "Workday", "Closure"];
+  const today = clubDay();
   const filteredEvents = events.filter((event) => {
+    if (nightDate(event.id) && nightDate(event.id) < today) return false;
     if (onlyClosuresAlerts && event.category !== "Closure") return false;
     if (selectedCategory !== "All" && event.category !== selectedCategory) return false;
     return true;
@@ -72,6 +75,8 @@ export const EventsPage: React.FC<EventsPageProps> = ({ events, courses, onRefre
                   <span className="text-xs text-slate-500 font-semibold flex items-center gap-1"><Clock className="w-3.5 h-3.5 text-slate-400" />{eventDate.toLocaleDateString([], { weekday: "short" })} @ {eventDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
                 </div>
                 <h3 className="text-base font-bold text-slate-900">{event.title}</h3>
+                {nightDate(event.id) && <a href={import.meta.env.BASE_URL + "?leagueCheckIn=" + nightDate(event.id)}
+                  className="inline-block py-2 text-sm font-bold text-green-800 underline">League check-in</a>}
                 {event.officialUrl && /^https:\/\//i.test(event.officialUrl) && <a className="text-xs font-bold text-green-800 underline" href={event.officialUrl} target="_blank" rel="noopener noreferrer">Event quicklink {event.isDemo ? "(sample; not live event)" : ""}</a>}
                 <p className="text-xs text-slate-600 leading-relaxed">{event.description}</p>
                 <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs text-slate-500 font-medium">

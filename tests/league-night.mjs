@@ -15,7 +15,8 @@ const browser = await chromium.launch({
 });
 const staffEmail = fs.readFileSync('src/lib/firebase.ts', 'utf8').match(/MAINTAINER_EMAIL = '([^']+)'/)[1];
 const button = (page, name) => page.getByRole('button', { name, exact: true }).first();
-const wait = (page, text) => page.getByText(text, { exact: false }).filter({ visible: true }).first().waitFor();
+const wait = (page, text) =>
+  page.getByText(text, { exact: false }).filter({ visible: true }).first().waitFor();
 async function phoneView(page, name, selector) {
   await page.setViewportSize({ width: 390, height: 844 });
   await checkCopy(page);
@@ -27,7 +28,8 @@ async function phoneView(page, name, selector) {
   } else {
     await page.locator('main > div.overflow-y-auto').evaluate((el) => el.scrollTo(0, 0));
   }
-  if (process.env.LEAGUE_SHOTS) await page.screenshot({ path: process.env.LEAGUE_SHOTS + '/' + name + '.png' });
+  if (process.env.LEAGUE_SHOTS)
+    await page.screenshot({ path: process.env.LEAGUE_SHOTS + '/' + name + '.png' });
   await page.setViewportSize({ width: 1400, height: 950 });
 }
 async function capture(page, name) {
@@ -46,7 +48,10 @@ const checkCopy = async (page) => {
     body.replace('synthetic-udisc.xlsx / Synthetic Results', ''),
     /Firestore|Firebase|sample-thursday|member ID|\bUID\b|guest-[0-9a-f]{8}|\b[a-zA-Z0-9_-]{27,}\b|prototype|synthetic|local data only/i,
   );
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'page overflows screen');
+  assert.ok(
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    'page overflows screen',
+  );
 };
 async function visit(identity, path, width) {
   const context = await browser.newContext({
@@ -68,10 +73,17 @@ async function visit(identity, path, width) {
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text().slice(0, 160));
   });
-  await page.addInitScript((person) => sessionStorage.setItem('league-test', JSON.stringify(person)), identity);
-  const time = { builder: '17:10', organizer: '17:15', playerone: '17:22', playertwo: '17:25', guest: '17:41' }[
-    identity.sub
-  ];
+  await page.addInitScript(
+    (person) => sessionStorage.setItem('league-test', JSON.stringify(person)),
+    identity,
+  );
+  const time = {
+    builder: '17:10',
+    organizer: '17:15',
+    playerone: '17:22',
+    playertwo: '17:25',
+    guest: '17:41',
+  }[identity.sub];
   await page.clock.setFixedTime(new Date('2026-12-17T' + time + ':00-05:00'));
   await page.goto(path);
   await checkCopy(page);
@@ -128,9 +140,25 @@ try {
   await button(bob, 'Delete').click();
   await button(maintainer, 'Manage Events (0)').waitFor();
   console.log('PASS president assignment, club controls and shared calendar create/delete');
+  // An organizer can correct a scheduling mistake without deleting a played date.
+  await button(bob, 'New Club Event').click();
+  await button(bob, 'Schedule Thursday Night League').click();
+  await bob.getByLabel('League date').fill('2026-12-31');
+  await button(bob, 'Schedule league night').click();
+  await button(bob, 'Manage Events (1)').waitFor();
+  await button(bob, 'League night').click();
+  await wait(bob, 'Thu, Dec 31, 2026');
+  bob.once('dialog', (d) => d.accept());
+  await button(bob, 'Cancel scheduled night').click();
+  await button(bob, 'Manage Events (0)').waitFor();
+  console.log('PASS calendar scheduling and cancellation before check-in');
   const ops = async () => button(bob, 'Run league night').click();
   await ops();
+  await bob.getByLabel('League date').waitFor();
+  assert.equal(await bob.getByLabel('League date').inputValue(), '2026-12-17');
+  await button(bob, 'Schedule league night').click();
   await button(bob, 'Open check-in').waitFor();
+  await wait(bob, 'Thu, Dec 17, 2026');
   await checkCopy(bob);
   const first = await visit(
     { sub: 'playerone', email: 'first@example.test', name: 'Alex River' },
@@ -141,9 +169,11 @@ try {
   await wait(first, 'hasn’t opened');
   await button(bob, 'Open check-in').click();
   const link = await bob.getByRole('link', { name: 'Player check-in' }).getAttribute('href');
-  assert.equal(link, first.url());
+  assert.equal(link, base + '?leagueCheckIn=2026-12-17');
   await capture(bob, 'open');
   await phoneView(bob, 'organizer');
+  await wait(first, 'Loriella Park');
+  assert.equal(await button(bob, 'Cancel scheduled night').count(), 0);
   await checkIn(first, 'MA3', 29, 18, true);
   await wait(first, 'You’re checked in');
   await wait(first, 'Pay at the table');
@@ -151,7 +181,9 @@ try {
   await capture(first, 'unpaid');
   await bob.setViewportSize({ width: 360, height: 800 });
   const paidBox = bob.getByLabel('Confirm ace pot for Alex River');
-  await paidBox.check();
+  await paidBox.click();
+  await wait(bob, '1 paid into the ace pot');
+  assert.equal(await paidBox.isChecked(), true);
   assert.ok(await paidBox.evaluate((el) => el.getBoundingClientRect().right <= innerWidth));
   assert.ok(await bob.locator('table').evaluate((el) => el.scrollWidth <= el.parentElement.clientWidth));
   await bob.setViewportSize({ width: 1400, height: 950 });
@@ -160,7 +192,11 @@ try {
   assert.equal(await first.getByText('Run league night').count(), 0);
 
   console.log('PASS early arrival, phone check-in, live roster and payment confirmation');
-  const second = await visit({ sub: 'playertwo', email: 'second@example.test', name: 'Alex River' }, link, 360);
+  const second = await visit(
+    { sub: 'playertwo', email: 'second@example.test', name: 'Alex River' },
+    link,
+    360,
+  );
   await profile(second, 'sample.alex.b');
   await checkIn(second, 'MA4', 2, 4);
   await wait(second, 'You’re checked in');
@@ -239,7 +275,8 @@ try {
   console.log('PASS closed, built, finalized', callout);
   await button(bob, 'Results').click();
   await bob.clock.setFixedTime(new Date('2026-12-17T20:00:00-05:00'));
-  const upload = async () => bob.getByLabel('Upload UDisc XLSX').setInputFiles('tests/fixtures/synthetic-udisc.xlsx');
+  const upload = async () =>
+    bob.getByLabel('Upload UDisc XLSX').setInputFiles('tests/fixtures/synthetic-udisc.xlsx');
   await upload();
   const match = bob.getByLabel('Match row 1', { exact: true });
   await match.waitFor();
@@ -270,6 +307,172 @@ try {
   await wait(bob, 'These scores are already saved');
   await checkCopy(bob);
   console.log('PASS real XLSX upload, 11 results, tag handoff, ace, persistence and repeat upload');
+  // Same accounts and same database, with no new grant, seeding or reset.
+  const weekOne = 'thursday-2026-12-17';
+  const weekTwo = 'thursday-2026-12-24';
+  const ledger = async (id) => {
+    // Read the emulator directly to catch changes invisible in the current UI.
+    const out = {};
+    for (const collection of [
+      'events',
+      'leagueState',
+      'leagueAttendance',
+      'leaguePayments',
+      'leagueCards',
+      'leagueResults',
+      'leagueImports',
+    ]) {
+      const response = await fetch(
+        'http://127.0.0.1:8080/v1/projects/demo-spotsy/databases/(default)/documents/' +
+          collection +
+          '?pageSize=100',
+        { headers: { Authorization: 'Bearer owner' } },
+      );
+      assert.ok(response.ok);
+      const { documents, nextPageToken } = await response.json();
+      assert.equal(nextPageToken, undefined);
+      out[collection] = (documents || [])
+        .filter((d) => d.name.endsWith('/' + id) || d.fields.eventId?.stringValue === id)
+        .sort((a, b) => a.name.localeCompare(b.name));
+    }
+    return out;
+  };
+  const old = await ledger(weekOne);
+  assert.deepEqual(
+    Object.values(old).map((d) => d.length),
+    [1, 1, 11, 1, 1, 11, 1],
+  );
+  await button(bob, 'Schedule next Thursday').click();
+  assert.equal(await bob.getByLabel('League date').inputValue(), '2026-12-24');
+  await bob.getByLabel('League date').fill('2026-12-17');
+  await button(bob, 'Schedule league night').click();
+  await wait(bob, 'already scheduled');
+  await bob.getByLabel('League date').fill('2026-12-24');
+  await bob.getByLabel('League course').selectOption('wilderness-ridge');
+  await button(bob, 'Schedule league night').click();
+  await wait(bob, 'On the calendar');
+  assert.equal(await button(bob, 'Open check-in').count(), 0);
+  await wait(bob, '0 checked in · 0 paid');
+  await capture(bob, 'scheduled');
+  await button(bob, 'Events').click();
+  const clubLinks = bob.getByRole('link', { name: 'League check-in', exact: true });
+  await clubLinks.nth(1).waitFor();
+  assert.equal(await clubLinks.count(), 2);
+  const link2 = await clubLinks.nth(1).getAttribute('href');
+  assert.equal(new URL(link2, base).href, base + '?leagueCheckIn=2026-12-24');
+  console.log('PASS duplicate prevented, next course scheduled with an empty roster and dated calendar link');
+
+  for (const p of [bob, first, second, guest]) {
+    await p.clock.setFixedTime(new Date('2026-12-24T17:15:00-05:00'));
+  }
+  await bob.reload();
+  await ops();
+  await wait(bob, 'Wilderness Ridge');
+  await wait(bob, '0 checked in · 0 paid');
+  await button(bob, 'Open check-in').click();
+  const qr = bob.getByRole('link', { name: 'Player check-in' });
+  await qr.waitFor();
+  const thisLink = await qr.getAttribute('href');
+  assert.equal(thisLink, new URL(link2, base).href);
+  assert.notEqual(link, thisLink);
+  await first.goto(link);
+  await wait(first, 'has ended');
+  assert.equal(await button(first, 'Check in for league').count(), 0);
+  await first.getByRole('link', { name: 'Go to the next Thursday check-in' }).click();
+  await wait(first, 'Thu, Dec 24');
+  await button(first, 'Check in for league').waitFor();
+  assert.equal(await first.getByLabel('Spotsy tag (optional)').inputValue(), '');
+  assert.equal(await first.getByLabel('Request ace-pot entry').isChecked(), false);
+  await checkIn(first, 'MA3', 2, 4, true);
+  await wait(first, 'Pay at the table');
+  await wait(bob, '1 checked in · 0 paid');
+  await second.goto(thisLink);
+  await wait(second, 'Wilderness Ridge');
+  await checkIn(second, 'MA4', 24, 18, true);
+  await wait(second, 'Pay at the table');
+  await bob.getByLabel('Confirm ace pot for Alex River · @sample.alex.b').click();
+  await wait(second, 'Ace pot paid');
+  await wait(first, 'Pay at the table');
+  await guest.goto(thisLink);
+  await wait(guest, 'Edit profile');
+  assert.equal(await guest.getByLabel('UDisc username (optional)').inputValue(), 'sample.morgan');
+  await checkIn(guest, 'MA3', 3, '');
+  await wait(guest, 'You’re checked in');
+  await wait(bob, '3 checked in · 1 paid');
+  await bob.getByText('Add a walk-up', { exact: false }).click();
+  for (const n of [4, 5]) {
+    await bob.getByLabel('Find a player').selectOption({ label: 'Sample Player ' + n + ' (guest)' });
+    await checkIn(bob, 'MA2', n, '');
+    await wait(bob, 'Sample Player ' + n + ' is checked in.');
+  }
+  await bob.getByLabel('Guest name').fill('Taylor Lake');
+  await bob.getByLabel('UDisc username (optional)').fill('sample.taylor');
+  await button(bob, 'Add guest').click();
+  await wait(bob, 'Choose a division to finish');
+  await checkIn(bob, 'MA3', 30, '');
+  await wait(bob, '6 checked in · 1 paid');
+  await bob.getByText('Add a walk-up', { exact: false }).click();
+  assert.equal(await bob.locator('tbody tr').count(), 6);
+  await phoneView(bob, 'second-roster');
+  console.log(
+    'PASS week two, expired QR blocked, returning profiles, fresh fees and tags, 5 returning + 1 new',
+  );
+  await bob.clock.setFixedTime(new Date('2026-12-24T17:45:00-05:00'));
+  await button(bob, 'Cards').click();
+  await button(bob, 'Build cards').click();
+  await wait(second, 'Check-in is closed');
+  await button(bob, 'Finalize cards').click();
+  await wait(guest, 'Cards are ready');
+  await wait(bob, 'Copy call-out');
+  assert.equal(await bob.locator('ol li').count(), 2);
+  await capture(bob, 'second-cards');
+  await button(bob, 'Results').click();
+  await bob.clock.setFixedTime(new Date('2026-12-24T20:00:00-05:00'));
+  await upload();
+  await wait(bob, 'Not checked in for this event');
+  assert.ok(await button(bob, 'Save results').isDisabled());
+  const uploadTwo = () => bob.getByLabel('Upload UDisc XLSX').setInputFiles('tests/fixtures/week-two.xlsx');
+  await uploadTwo();
+  await wait(bob, '6 scores to review');
+  await button(bob, 'Save results').click();
+  await wait(bob, '6 scores saved');
+  await wait(second, 'Scores are in');
+  await wait(bob, '#2 → Alex River · @sample.alex.b');
+  await wait(bob, '#4 → Alex River · @sample.alex.b');
+  await wait(bob, 'Alex River · @sample.alex.b · Hole 1 · Entry paid');
+  await uploadTwo();
+  await button(bob, 'Save results').click();
+  await wait(bob, 'These scores are already saved');
+  await capture(bob, 'second-results');
+  await bob.reload();
+  await ops();
+  await wait(bob, '6 scores saved');
+  const selector = bob.getByRole('combobox', { name: 'League night', exact: true });
+  await selector.selectOption(weekOne);
+  await wait(bob, '11 scores saved');
+  await bob.getByText('All scores', { exact: true }).click();
+  assert.equal(await bob.locator('details ul li').count(), 11);
+  assert.equal(await bob.getByLabel('Upload UDisc XLSX').count(), 0);
+  await wait(bob, 'Alex River · @sample.alex.a · Hole 2 · Entry paid');
+  await wait(bob, '#2 → Alex River · @sample.alex.a');
+  await button(bob, 'Cards').click();
+  await wait(bob, 'Copy call-out');
+  assert.deepEqual(await bob.locator('ol li').allInnerTexts(), callout);
+  await button(bob, 'Check-in').click();
+  await wait(bob, '11 checked in · 1 paid');
+  assert.equal(await bob.locator('tbody tr').count(), 11);
+  await selector.selectOption(weekTwo);
+  await wait(bob, '6 scores saved');
+  const current = await ledger(weekTwo);
+  assert.deepEqual(
+    Object.values(current).map((d) => d.length),
+    [1, 1, 6, 1, 1, 6, 1],
+  );
+  assert.deepEqual(await ledger(weekOne), old);
+  await checkCopy(bob);
+  console.log(
+    'PASS week two, 2 cards, wrong roster blocked, 6 scores, new ace and tags, repeat upload; every week-one document unchanged',
+  );
   await button(bob, 'Dashboard').click();
   maintainer.once('dialog', (d) => d.accept());
   await button(maintainer, 'Remove access').click();
@@ -281,7 +484,7 @@ try {
   console.log('PASS live removal of the president role without changing scores or maintainer access');
   assert.deepEqual(errors, []);
 } catch (e) {
-  console.error(e.message, errors);
+  console.error(e.stack, errors);
   for (const p of pages) console.error((await p.locator('body').innerText()).slice(-950));
   process.exitCode = 1;
 } finally {

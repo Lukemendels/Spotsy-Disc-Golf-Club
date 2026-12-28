@@ -17,7 +17,7 @@ import { LeadershipPage } from "./pages/LeadershipPage";
 import { AdminPage } from "./pages/AdminPage";
 import { CommunityFeedPage } from "./pages/CommunityFeedPage";
 import { INITIAL_COURSES, INITIAL_OFFICERS } from "./data/seedData";
-import { MemberLeagueDemo } from "./components/MemberLeagueDemo";
+import { PlayerNight } from "./pages/LeagueCheckInPage";
 import { db, handleFirestoreError, OperationType } from "./lib/firebase";
 import { Event, Round } from "./types";
 import { Check, Calendar, Users, GraduationCap, Sparkles, MapPin, UserCheck, ShieldAlert, Home, Wrench, MessagesSquare } from "lucide-react";
@@ -151,12 +151,12 @@ function AppContent() {
         )}
 
         <div key={activeTab} className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-6 pb-20 lg:pb-8">
-          {activeTab === "member" && <MemberLeagueDemo />}
+          {activeTab === "member" && <PlayerNight />}
           {activeTab === "home" && <HomePage events={events} rounds={rounds} courses={courses} onNavigate={setActiveTab} onJoinRound={handleJoinRoundFromHome} />}
           {activeTab === "events" && <EventsPage events={events} courses={courses} onCreateEvent={handleCreateEvent} />}
           {activeTab === "rounds" && <RoundsPage rounds={rounds} courses={courses} />}
           {activeTab === "community" && <CommunityFeedPage />}
-          {activeTab === "clubOps" && <ClubOpsPage />}
+          {activeTab === "clubOps" && <ClubOpsPage events={events} />}
           {activeTab === "beginner" && <NewToDiscGolfPage courses={courses} />}
           {activeTab === "join" && <JoinClubPage />}
           {activeTab === "courses" && <CoursesPage courses={courses} events={events} onNavigateToEvents={() => setActiveTab("events")} />}
