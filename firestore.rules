@@ -490,6 +490,23 @@ service cloud.firestore {
       allow delete: if isOwner(userId) || isSiteMaintainer();
     }
 
+    // One public, size-limited JPEG per course. Do not store account data here.
+    match /coursePhotos/{courseId} {
+      function listedCourse() {
+        return courseId in ['loriella-park', 'cannon-ridge', 'wilderness-ridge', 'hazel-grove-wpr',
+          'curtis-memorial', 'pratt-park', 'six-bears-goat', 'hawk-hollow'];
+      }
+      allow get, list: if listedCourse();
+      allow create, update: if listedCourse() && canManageClub()
+        && request.resource.data.keys().hasOnly(['jpeg', 'description', 'credit'])
+        && isBoundedString(request.resource.data.description, 160)
+        && isBoundedString(request.resource.data.credit, 80)
+        && isBoundedString(request.resource.data.jpeg, 131072)
+        && request.resource.data.jpeg.size() >= 128
+        && request.resource.data.jpeg.matches('/9j/[A-Za-z0-9+/]+={0,2}');
+      allow delete: if listedCourse() && canManageClub();
+    }
+
     match /events/{eventId} {
       allow get, list: if isAuthenticated();
       allow create: if canManageClub()

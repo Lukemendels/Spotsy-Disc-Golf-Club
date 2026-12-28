@@ -1,4 +1,5 @@
 import React from "react";
+import { type Photo, useCoursePhotos } from "../lib/coursePhotos";
 import { Course, Event } from "../types";
 import { MapPin, ExternalLink, Camera, Calendar, Layers, Compass, ChevronDown } from "lucide-react";
 
@@ -14,23 +15,31 @@ const covers = import.meta.glob<string>("../assets/courses/*.{jpg,webp}", {
   import: "default",
 });
 
-function CourseCover({ course }: { course: Course }) {
-  const [failed, setFailed] = React.useState(false);
+function CourseCover({ course, photo }: { course: Course; photo?: Photo }) {
+  const [failed, setFailed] = React.useState<string>();
   const path = "../assets/courses/" + course.id;
-  const src = covers[path + ".webp"] || covers[path + ".jpg"];
-  if (!src || failed) return null;
+  const fallback = covers[path + ".webp"] || covers[path + ".jpg"];
+  const src = photo && photo.jpeg !== failed ? "data:image/jpeg;base64," + photo.jpeg : fallback;
+  if (!src) return null;
+  const featured = src !== fallback && photo;
   return (
-    <img
-      className="aspect-video w-full object-cover"
-      src={src}
-      alt={course.name}
-      loading="lazy"
-      onError={() => setFailed(true)}
-    />
+    <figure>
+      <img
+        className="aspect-video w-full object-cover"
+        src={src}
+        alt={(featured && featured.description) || course.name}
+        loading="lazy"
+        onError={() => featured && setFailed(featured.jpeg)}
+      />
+      {featured && featured.credit && (
+        <figcaption className="px-5 pt-2 text-xs text-slate-600 break-words">Photo by {featured.credit}</figcaption>
+      )}
+    </figure>
   );
 }
 
 export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, events }) => {
+  const { photos } = useCoursePhotos(courses);
   return (
     <div className="space-y-6">
       <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl text-white shadow-xl">
@@ -57,7 +66,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, events }) => 
               key={course.id}
               className="min-w-0 bg-white border border-slate-200 rounded-2xl card-shadow flex flex-col overflow-hidden text-slate-900"
             >
-              <CourseCover course={course} />
+              <CourseCover course={course} photo={photos[course.id]} />
               <div className="p-5 flex-1 space-y-4">
                 <div>
                   <p className="flex flex-wrap items-center gap-x-2 text-xs font-semibold text-slate-600">
