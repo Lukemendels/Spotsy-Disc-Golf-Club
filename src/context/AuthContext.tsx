@@ -1,13 +1,16 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut, type User } from 'firebase/auth';
-import { doc, getDoc, onSnapshot, setDoc, updateDoc, type Unsubscribe } from 'firebase/firestore';
-import { auth, db, googleProvider, handleFirestoreError, isAdminUser, OperationType } from '../lib/firebase';
+import { collection, query, where, doc, getDoc, onSnapshot, setDoc, updateDoc, type Unsubscribe } from 'firebase/firestore';
+import { auth, db, googleProvider, handleFirestoreError, isSiteMaintainer, OperationType } from '../lib/firebase';
 import { UserProfile } from '../types';
 
 interface AuthContextType {
   user: User | null;
   userProfile: UserProfile | null;
+  // Existing club screens use isAdmin. Website controls must use isMaintainer.
   isAdmin: boolean;
+  isMaintainer: boolean;
+  isPresident: boolean;
   loading: boolean;
   authError: string | null;
   showBrowserFallback: boolean;
@@ -44,7 +47,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [showBrowserFallback, setShowBrowserFallback] = useState(false);
   const bootstrapPromisesRef = useRef<Map<string, Promise<UserProfile>>>(new Map());
 
-  const isAdmin = isAdminUser(user);
+  const isMaintainer = isSiteMaintainer(user);
+  const [presidentAccount, setPresidentAccount] = useState<User | null>(null);
+  const isPresident = !!user && user === presidentAccount;
+  const isAdmin = isMaintainer || isPresident;
+
+  useEffect(() => {
+    setPresidentAccount(null);
+    if (!user?.emailVerified || !user.email || isMaintainer) return;
+    const ownOffice = query(collection(db, 'clubLeadership'), where('email', '==', user.email.toLowerCase()));
+    return onSnapshot(ownOffice, { includeMetadataChanges: true }, (snap) => {
+      // Never elevate from a cached response or an unconfirmed local write.
+      const confirmed = !snap.metadata.fromCache && !snap.metadata.hasPendingWrites;
+      setPresidentAccount(confirmed && snap.docs.some(d => d.id === 'president') ? user : null);
+    }, () => setPresidentAccount(null));
+  }, [user, isMaintainer]);
   const standaloneUrl = getStandaloneUrl();
 
   const ensureUserProfile = useCallback(async (currentUser: User): Promise<UserProfile> => {
@@ -59,7 +76,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const snap = await getDoc(profileRef);
       let profile: UserProfile;
       if (!snap.exists()) {
-        const initialRole: UserProfile['role'] = isAdminUser(currentUser) ? 'club_admin' : 'user';
+        const initialRole: UserProfile['role'] = isSiteMaintainer(currentUser) ? 'club_admin' : 'user';
         profile = {
           uid: currentUser.uid,
           displayName: (currentUser.displayName?.trim() || 'Spotsy Player').slice(0, 100),
@@ -170,11 +187,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setShowBrowserFallback(true);
         setAuthError(
           code === 'auth/unauthorized-domain'
-            ? 'This domain is not yet authorized for Google Sign-In. Open the live site or wait a minute and retry.'
+            ? 'Sign-in is unavailable here. Open the club website or ask the organizer.'
             : 'Google Sign-In popup was blocked or closed. Open this page in a browser tab to sign in.',
         );
       } else {
-        setAuthError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
+        setAuthError('Couldn’t sign in. Please try again or check in at the table.');
       }
       return null;
     }
@@ -214,6 +231,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         userProfile,
         isAdmin,
+        isMaintainer,
+        isPresident,
         loading,
         authError,
         showBrowserFallback,

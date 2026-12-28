@@ -12,7 +12,7 @@ interface EventsPageProps {
 }
 
 export const EventsPage: React.FC<EventsPageProps> = ({ events, courses, onRefresh, onCreateEvent }) => {
-  const { isAdmin } = useAuth();
+  const { user, isAdmin } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [onlyClosuresAlerts, setOnlyClosuresAlerts] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -30,8 +30,8 @@ export const EventsPage: React.FC<EventsPageProps> = ({ events, courses, onRefre
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-6 rounded-2xl text-white shadow-xl">
         <div>
-          <div className="flex items-center gap-1.5 text-green-400 text-xs font-bold uppercase tracking-wider mb-1"><CalendarIcon className="w-4 h-4" /><span>Club Calendar Concept</span></div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Spotsylvania Event Directory</h1>
+          <div className="flex items-center gap-1.5 text-green-400 text-xs font-bold uppercase tracking-wider mb-1"><CalendarIcon className="w-4 h-4" /><span>Club calendar</span></div>
+          <h1 className="text-2xl font-extrabold tracking-tight">Upcoming events</h1>
           <p className="text-xs sm:text-sm text-slate-300 mt-1">League nights, tournaments, beginner events, workdays and course alerts.</p>
         </div>
         {canOpenCreator && <button onClick={() => setIsModalOpen(true)} className="inline-flex items-center gap-1.5 bg-green-500 hover:bg-green-400 text-slate-950 font-bold px-4 py-2.5 rounded-xl text-xs shadow-md transition shrink-0"><Plus className="w-4 h-4" /><span>Create Club Event</span></button>}
@@ -47,7 +47,7 @@ export const EventsPage: React.FC<EventsPageProps> = ({ events, courses, onRefre
 
       <div className="space-y-3">
         {sortedEvents.length === 0 ? (
-          <div className="bg-white border border-slate-200 p-10 rounded-xl text-center space-y-2 card-shadow"><CalendarIcon className="w-10 h-10 text-slate-400 mx-auto" /><h3 className="text-sm font-bold text-slate-800">No Events Found</h3><p className="text-xs text-slate-500 max-w-md mx-auto">No events matched your filters.</p></div>
+          <div className="bg-white border border-slate-200 p-10 rounded-xl text-center space-y-2 card-shadow"><CalendarIcon className="w-10 h-10 text-slate-400 mx-auto" /><h3 className="text-sm font-bold text-slate-800">{user ? "No events found" : "Sign in to see events"}</h3><p className="text-xs text-slate-500 max-w-md mx-auto">{user ? "Try a different filter." : "The club calendar is available after you sign in."}</p></div>
         ) : sortedEvents.map((event) => {
           const course = courses.find((item) => item.id === event.courseId);
           const eventDate = new Date(event.startDateTime);

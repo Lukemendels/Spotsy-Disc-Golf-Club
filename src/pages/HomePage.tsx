@@ -1,3 +1,4 @@
+import { useAuth } from "../context/AuthContext";
 import React from "react";
 import { Event, Round, Course } from "../types";
 import {
@@ -27,6 +28,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   onNavigate,
   onJoinRound,
 }) => {
+  const { user, isAdmin } = useAuth();
   // Get upcoming events
   const nextEvents = [...events]
     .filter((e) => new Date(e.startDateTime).getTime() > Date.now() - 86400000)
@@ -50,19 +52,19 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
 
           <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-            Grow the Sport in Spotsylvania
+            Spotsy Disc Golf Club
           </h2>
 
           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed max-w-xl">
-            Join the region's most active disc golf community for weekly bag tag leagues, casual round match-ups, and club perks at local courses like Loriella Park and Wilderness Ridge.
+            Check in for Thursday league, find a round or explore the courses around Fredericksburg.
           </p>
 
           <div className="flex flex-wrap gap-3 pt-2">
             <button
-              onClick={() => onNavigate("join")}
+              onClick={() => onNavigate(isAdmin ? "clubOps" : "member")}
               className="px-6 py-2.5 bg-green-500 hover:bg-green-400 text-white rounded-full font-bold text-xs sm:text-sm transition-all shadow-lg shadow-green-500/20"
             >
-              Join the Club
+              {isAdmin ? "Run league night" : "League check-in"}
             </button>
             <button
               onClick={() => onNavigate("beginner")}
@@ -96,6 +98,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
 
           <div className="space-y-3">
+            {!nextEvents.length && <p className="p-4 text-sm text-slate-600">{user ? "No upcoming events." : "Sign in to see the club calendar."}</p>}
             {nextEvents.map((evt) => {
               const dt = new Date(evt.startDateTime);
               const monthStr = dt.toLocaleDateString([], { month: "short" });
@@ -164,6 +167,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
 
           <div className="space-y-3">
+            {!openRounds.length && <p className="p-4 text-sm text-slate-600">{user ? "No open rounds yet." : "Sign in to see who’s playing."}</p>}
             {openRounds.map((rnd, idx) => {
               const course = courses.find((c) => c.id === rnd.courseId);
               const spotsLeft = rnd.maxCapacity - (rnd.participantIds?.length || 0);
@@ -252,7 +256,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
               <p className="text-[11px] text-slate-500 mt-1">{c.accessFees}</p>
               <div className="mt-2 text-[10px] text-green-600 font-semibold bg-green-50 px-2 py-0.5 rounded inline-block">
-                Sample course information
+                Course details →
               </div>
             </div>
           ))}

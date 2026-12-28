@@ -4,6 +4,7 @@ import { Course, Event, Officer, Round } from "../types";
 import { useAuth } from "../context/AuthContext";
 import { CreateEventModal } from "../components/CreateEventModal";
 import { LeagueOperationsDemo } from "../components/LeagueOperationsDemo";
+import { PresidentAccess } from "../components/PresidentAccess";
 import { seedFirestoreIfEmpty } from "../data/seedData";
 import { db, handleFirestoreError, OperationType } from "../lib/firebase";
 import { ShieldAlert, Plus, Trash2, RefreshCw, ShieldCheck, LogIn } from "lucide-react";
@@ -16,10 +17,10 @@ interface AdminPageProps {
   onRefresh?: () => void;
 }
 
-type AdminTab = "leagueOps" | "events" | "rounds" | "beginnerSignups" | "subs" | "seed";
+type AdminTab = "leagueOps" | "events" | "rounds" | "beginnerSignups" | "subs" | "seed" | "access";
 
 export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, onRefresh }) => {
-  const { user, isAdmin, signInWithGoogle, ensureUserProfile } = useAuth();
+  const { user, isAdmin, isMaintainer, signInWithGoogle, ensureUserProfile } = useAuth();
   const [isEventModalOpen, setIsEventModalOpen] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState<AdminTab>("leagueOps");
   const [beginnerSignups, setBeginnerSignups] = useState<any[]>([]);
@@ -69,7 +70,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
   };
 
   const handleDeleteEvent = async (eventId: string) => {
-    if (!confirm("Are you sure you want to delete this event?")) return;
+    if (!confirm("Delete this event from the club calendar? This cannot be undone.")) return;
     try {
       await deleteDoc(doc(db, "events", eventId));
       if (onRefresh) onRefresh();
@@ -79,7 +80,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
   };
 
   const handleDeleteRound = async (roundId: string) => {
-    if (!confirm("Are you sure you want to remove this casual round post?")) return;
+    if (!confirm("Remove this round and all its messages? This cannot be undone.")) return;
     try {
       const roundRef = doc(db, "rounds", roundId);
       await updateDoc(roundRef, { status: "cancelled" });
@@ -106,11 +107,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
   };
 
   const handleTriggerSeed = async () => {
-    if (!user || !isAdmin) return;
+    if (!user || !isMaintainer) return;
     try {
       const profile = await ensureUserProfile(user);
       await seedFirestoreIfEmpty(user, profile.displayName);
-      alert("Initial sample events and rounds checked/populated in Firestore!");
+      alert("Sample listings added where the calendar or rounds list was empty.");
       if (onRefresh) onRefresh();
     } catch (e) {
       console.error("Seed error:", e);
@@ -123,7 +124,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
         <ShieldAlert className="w-10 h-10 text-amber-500 mx-auto" />
         <h2 className="text-base font-bold text-slate-900">Admin Access Restricted</h2>
         <p className="text-xs text-slate-600 leading-relaxed">
-          The Admin Panel is restricted to the verified club administrator Google account.
+          Sign in with your organizer account to manage the club.
         </p>
         {!user && (
           <button
@@ -139,13 +140,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
   }
 
   const tabs: Array<{ id: AdminTab; label: string }> = [
-    { id: "leagueOps", label: "League Night Ops" },
+    { id: "leagueOps", label: "League night" },
     { id: "events", label: `Manage Events (${events.length})` },
     { id: "rounds", label: `Moderation / Rounds (${rounds.length})` },
     { id: "beginnerSignups", label: "Beginner Signups" },
     { id: "subs", label: "Newsletter Emails" },
-    { id: "seed", label: "Database Tools" },
   ];
+  if (isMaintainer) tabs.push({ id: "access", label: "President access" }, { id: "seed", label: "Practice data" });
 
   return (
     <div className="space-y-6">
@@ -153,11 +154,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
         <div>
           <div className="flex items-center gap-1.5 text-amber-400 text-xs font-bold uppercase tracking-wider mb-1">
             <ShieldCheck className="w-4 h-4" />
-            <span>Spotsy Administration</span>
+            <span>Spotsy Disc Golf Club</span>
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Club Admin Management</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight">Club management</h1>
           <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-xl">
-            Organizer tools for league-night operations, events, casual rounds, beginner signups, and club announcements backed by Firestore.
+            Manage the calendar, rounds and signups.
           </p>
         </div>
         <button onClick={() => setIsEventModalOpen(true)} className="bg-green-600 hover:bg-green-500 text-white font-bold px-4 py-2 rounded-lg text-xs shadow-xs flex items-center gap-1.5 shrink-0">
@@ -220,7 +221,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
                     <span className="text-[10px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded uppercase font-bold">{rnd.status}</span>
                     <span className="text-xs text-slate-500">Org: {rnd.organizerName}</span>
                   </div>
-                  <h4 className="font-bold text-slate-900 text-sm">Course ID: {rnd.courseId} ({rnd.layout})</h4>
+                  <h4 className="font-bold text-slate-900 text-sm">{courses.find(course => course.id === rnd.courseId)?.name || "Course to be confirmed"} ({rnd.layout})</h4>
                   <p className="text-xs text-slate-500">Tee: {new Date(rnd.teeTime).toLocaleString()} | Players: {rnd.participantIds?.length}/{rnd.maxCapacity}</p>
                 </div>
                 <button onClick={() => void handleDeleteRound(rnd.id)} className="bg-rose-50 hover:bg-rose-100 text-rose-700 p-1.5 rounded-lg border border-rose-200 text-xs flex items-center gap-1 shrink-0 font-bold">
@@ -237,7 +238,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
         <div className="space-y-3">
           <h3 className="text-base font-bold text-slate-900">Beginner Clinic & Loaner Submissions</h3>
           {loadingSignups ? (
-            <p className="text-slate-500 text-xs italic">Loading signups from Firestore...</p>
+            <p className="text-slate-500 text-xs italic">Loading signups…</p>
           ) : beginnerSignups.length === 0 ? (
             <p className="text-slate-500 text-xs italic">No beginner signups submitted yet.</p>
           ) : (
@@ -261,7 +262,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
         <div className="space-y-3">
           <h3 className="text-base font-bold text-slate-900">Newsletter Email List</h3>
           {loadingSignups ? (
-            <p className="text-slate-500 text-xs italic">Loading subscribers from Firestore...</p>
+            <p className="text-slate-500 text-xs italic">Loading subscribers…</p>
           ) : subscriptions.length === 0 ? (
             <p className="text-slate-500 text-xs italic">No newsletter subscriptions yet.</p>
           ) : (
@@ -274,17 +275,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
         </div>
       )}
 
-      {activeSubTab === "seed" && (
+      {isMaintainer && activeSubTab === "access" && <PresidentAccess />}
+      {isMaintainer && activeSubTab === "seed" && (
         <div className="bg-white border border-slate-200 p-5 rounded-xl space-y-3 max-w-xl card-shadow">
           <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <RefreshCw className="w-5 h-5 text-amber-600" /> Database Seeding Utility
+            <RefreshCw className="w-5 h-5 text-amber-600" /> Sample listings
           </h3>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Checks Firestore collections (`events`, `rounds`) in `spotsy-disc-golf-db` and seeds default sample records if empty.
+            Adds a sample event or round if its list is empty. Signed-in players will see these listings.
           </p>
           <button onClick={() => void handleTriggerSeed()} className="bg-slate-900 hover:bg-slate-800 text-white font-bold px-4 py-2 rounded-lg text-xs shadow-xs flex items-center gap-2">
             <RefreshCw className="w-3.5 h-3.5" />
-            <span>Seed Sample Firestore Records</span>
+            <span>Add sample listings</span>
           </button>
         </div>
       )}

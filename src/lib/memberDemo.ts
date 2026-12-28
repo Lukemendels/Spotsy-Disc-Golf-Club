@@ -85,14 +85,14 @@ export function reconcile(state: DemoState, rows: ResultRow[], choices: Record<n
     const attendance = state.attendance.find(a => a.memberId === memberId && a.eventId === DEMO_EVENT_ID);
     let issue = memberId === 'exclude' ? '' : row.error || (duplicate.has(row.username) ? 'Duplicate username in workbook' : '');
     if (!issue && memberId !== 'exclude') {
-      if (!member) issue = row.username ? 'Unknown or changed handle — review' : 'Guest / missing username — review';
+      if (!member) issue = row.username ? 'Choose the player for this username' : 'Choose the player for this score';
       else if (!attendance) issue = 'Not checked in for this event';
       else if (row.pdga && member.pdga && row.pdga !== member.pdga) issue = 'PDGA conflict — review profile';
     }
     return { row, memberId, issue };
   });
   const ids = resolved.filter(r => r.memberId && r.memberId !== 'exclude').map(r => r.memberId);
-  resolved.forEach(r => { if (r.memberId !== 'exclude' && ids.filter(id => id === r.memberId).length > 1) r.issue = 'Two rows mapped to one member'; });
+  resolved.forEach(r => { if (r.memberId !== 'exclude' && ids.filter(id => id === r.memberId).length > 1) r.issue = 'Two scores for the same player'; });
   const missing = state.attendance.filter(a => a.eventId === DEMO_EVENT_ID && !ids.includes(a.memberId));
   return { resolved, missing, ready: resolved.every(r => !r.issue) && !missing.length && ids.length > 0 };
 }

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { Course } from "../types";
 import { useAuth } from "../context/AuthContext";
-import { db, handleFirestoreError, OperationType } from "../lib/firebase";
+import { db, handleFirestoreError, OperationType, actionMessage } from "../lib/firebase";
 import {
   GraduationCap,
   Sparkles,
@@ -72,7 +72,7 @@ export const NewToDiscGolfPage: React.FC<NewToDiscGolfPageProps> = () => {
       setSubmitted(true);
     } catch (err) {
       console.error("Error submitting beginner signup:", err);
-      setErrorMsg(err instanceof Error ? err.message : "Could not save beginner signup.");
+      setErrorMsg(actionMessage(err));
       setSubmitting(false);
     }
   };
@@ -203,7 +203,7 @@ export const NewToDiscGolfPage: React.FC<NewToDiscGolfPageProps> = () => {
             <CheckCircle2 className="w-8 h-8 text-green-600 mx-auto" />
             <h4 className="text-base font-bold text-slate-900">Welcome to the Club Community!</h4>
             <p className="text-xs text-slate-600">
-              Your beginner clinic interest was saved to Firestore for club organizers to review.
+              You’re on the interest list. The club will review your request.
             </p>
             <button
               onClick={() => setSubmitted(false)}
