@@ -27,7 +27,6 @@ export interface Course {
   sourceUrl?: string;
   notes?: string;
   holes?: number;
-  image?: string;
 }
 
 export interface Round {

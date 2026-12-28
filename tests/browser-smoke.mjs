@@ -42,6 +42,27 @@ try {
   await checkScreen();
   for (const tab of ['New Players', 'Join the Club', 'Courses', 'Leadership']) {
     await nav(tab);
+    if (tab === 'Courses') {
+      const cards = page.getByRole('article');
+      assert.equal(await cards.count(), 8);
+      const galleries = new Set();
+      for (const card of await cards.all()) {
+        const source = await card.getByRole('link', {name: /on UDisc$/}).filter({hasText: 'UDisc'}).getAttribute('href');
+        const photos = await card.getByRole('link', {name: /photos on UDisc$/}).getAttribute('href');
+        assert.match(source, /^https:\/\/udisc\.com\/courses\/[^/]+$/);
+        assert.equal(photos, source + '/photos');
+        galleries.add(photos);
+      }
+      assert.equal(galleries.size, 8);
+      for (const src of await page.locator('article img').evaluateAll(images => images.map(img => img.src))) {
+        assert.ok(src.startsWith('data:image/') || new URL(src).origin === new URL(base).origin);
+      }
+      await page.setViewportSize({width: 360, height: 800});
+      await cards.first().locator('summary').click();
+      await cards.first().getByRole('list').waitFor();
+      await checkScreen();
+      await page.setViewportSize({width: 1280, height: 900});
+    }
     await checkScreen();
   }
   await page.setViewportSize({ width: 360, height: 800 });
