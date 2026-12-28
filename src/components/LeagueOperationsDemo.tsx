@@ -5,8 +5,10 @@ import { CheckCircle2, ClipboardCopy, Clock3, Shuffle } from 'lucide-react';
 import { playerLabel } from '../lib/playerLabel';
 import { useAuth } from '../context/AuthContext';
 import { cardSizes, shotgunHoleOrder } from '../lib/leagueCards';
-import { DEMO_EVENT_ID } from '../lib/memberDemo';
+import { nightLabel, clubDay } from '../lib/leagueDates';
 import {
+  openLeagueNight,
+  cancelUnopenedNight,
   defaultLeagueState,
   DEMO_DIVISIONS,
   removeFirestoreAttendance,
@@ -51,7 +53,17 @@ function buildCards(players: LeagueCheckIn[], targetCardSize: number, firstHole:
   return cards;
 }
 
-export const LeagueOperationsDemo: React.FC = () => {
+export const LeagueOperationsDemo = ({
+  eventId,
+  date,
+  today,
+  course,
+}: {
+  eventId: string;
+  date: string;
+  today: string;
+  course?: string;
+}) => {
   const { user, isAdmin } = useAuth();
   const [snapshot, setSnapshot] = useState<FirestoreLeagueSnapshot | null>(null);
   const [targetCardSize, setTargetCardSize] = useState(3);
@@ -71,26 +83,27 @@ export const LeagueOperationsDemo: React.FC = () => {
     return subscribeLeagueData({
       uid: user.uid,
       isAdmin: true,
-      eventId: DEMO_EVENT_ID,
+      eventId,
       onChange: (next) => {
         setSnapshot(next);
         setErrorMsg(null);
       },
       onError: () => setSyncFailed(true),
     });
-  }, [user, isAdmin]);
+  }, [user, isAdmin, eventId]);
 
   if (!user || !isAdmin) return null;
   if (syncFailed) return <p role="alert">Can’t load the full roster. Refresh before making changes.</p>;
   if (!snapshot) return <p role="status">Loading the roster…</p>;
 
-  const leagueState = snapshot?.leagueState || defaultLeagueState(DEMO_EVENT_ID);
+  const leagueState = snapshot?.leagueState || defaultLeagueState(eventId);
   const leagueStateExists = Boolean(snapshot?.leagueStateExists);
   const rawAttendance = snapshot?.rawAttendance || [];
   const rawMembers = snapshot?.rawMembers || [];
   const rawPayments = snapshot?.rawPayments || [];
-  const players = toLeagueCheckIns(rawAttendance, rawMembers, rawPayments, DEMO_EVENT_ID);
-  const checkInClosed = !leagueStateExists || leagueState.locked || leagueState.hasResults;
+  const players = toLeagueCheckIns(rawAttendance, rawMembers, rawPayments, eventId);
+  const archived = date < today;
+  const checkInClosed = date !== today || !leagueStateExists || leagueState.locked || leagueState.hasResults;
   const cards = snapshot?.cards || [];
   const published = snapshot?.published || false;
   const hasResults = leagueState.hasResults;
@@ -106,12 +119,16 @@ export const LeagueOperationsDemo: React.FC = () => {
     ...duplicateTags('spotsyTag').map((value) => 'Spotsy #' + value),
     ...duplicateTags('staffordTag').map((value) => 'Stafford #' + value),
   ];
-  const checkInUrl = `${window.location.origin}${import.meta.env.BASE_URL}?leagueCheckIn=thursday`;
+  const checkInUrl = `${window.location.origin}${import.meta.env.BASE_URL}?leagueCheckIn=${date}`;
   const acePotCount = players.filter((player) => player.acePotPaid).length;
   const spotsyTagCount = players.filter((player) => Number.isFinite(player.spotsyTag)).length;
   const staffordTagCount = players.filter((player) => Number.isFinite(player.staffordTag)).length;
 
   const runAction = async (fn: () => Promise<void>) => {
+    if (date !== clubDay()) {
+      setErrorMsg('Choose today’s league to make changes.');
+      return;
+    }
     setErrorMsg(null);
     try {
       await fn();
@@ -140,7 +157,7 @@ export const LeagueOperationsDemo: React.FC = () => {
     const existingPayment = rawPayments.find((p) => p.attendanceId === attendance.id);
     void runAction(() =>
       updateFirestoreAttendanceAndPayment({
-        eventId: DEMO_EVENT_ID,
+        eventId,
         attendance,
         existingPayment,
         division: patch.division,
@@ -153,11 +170,13 @@ export const LeagueOperationsDemo: React.FC = () => {
   };
 
   const removePlayer = (player: LeagueCheckIn) => {
-    if (!window.confirm('Remove ' + label(player.id) + ' and any ace-pot confirmation from tonight’s roster?'))
+    if (
+      !window.confirm('Remove ' + label(player.id) + ' and any ace-pot confirmation from tonight’s roster?')
+    )
       return;
     void runAction(() =>
       removeFirestoreAttendance({
-        eventId: DEMO_EVENT_ID,
+        eventId,
         attendanceId: player.attendanceId,
         leagueState,
         hasResults,
@@ -167,7 +186,10 @@ export const LeagueOperationsDemo: React.FC = () => {
 
   const generateCards = () => {
     if (!players.length || hasResults) return;
-    if (cards.length && !window.confirm('Rebuild all cards? This replaces the current groups and starting holes.'))
+    if (
+      cards.length &&
+      !window.confirm('Rebuild all cards? This replaces the current groups and starting holes.')
+    )
       return;
     const nextCards = buildCards(
       players.map((p) => ({ ...p, name: label(p.id) })),
@@ -229,21 +251,28 @@ export const LeagueOperationsDemo: React.FC = () => {
       <section className="rounded-2xl bg-slate-900 text-white p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-xs uppercase tracking-widest font-bold text-green-300">Spotsy Disc Golf Club</p>
-            <h1 className="text-2xl font-extrabold mt-1">Thursday Night League</h1>
+            <p className="text-xs uppercase tracking-widest font-bold text-green-300">
+              Spotsy Disc Golf Club
+            </p>
+            <h1 className="text-2xl font-extrabold mt-1">
+              {date ? nightLabel(date) : 'Earlier undated league'}
+            </h1>
+            {course && <p className="mt-1 font-bold text-green-200">{course}</p>}
             <p className="mt-1 text-sm text-slate-300">Check-in by 5:45 PM · Shotgun at 6:00 PM</p>
           </div>
           <div className="text-left sm:text-right">
             <p className="font-bold text-green-300">
-              {hasResults
-                ? 'Scores saved'
-                : published
-                  ? 'Cards ready'
-                  : !leagueStateExists
-                    ? 'Not open yet'
-                    : checkInClosed
-                      ? 'Check-in closed'
-                      : 'Check-in open'}
+              {archived
+                ? 'League history'
+                : hasResults
+                  ? 'Scores saved'
+                  : published
+                    ? 'Cards ready'
+                    : !leagueStateExists
+                      ? 'Not open yet'
+                      : checkInClosed
+                        ? 'Check-in closed'
+                        : 'Check-in open'}
             </p>
             <p className="text-sm">
               {players.length} checked in · {acePotCount} paid into the ace pot
@@ -267,10 +296,36 @@ export const LeagueOperationsDemo: React.FC = () => {
         </nav>
       </section>
 
-      {conflicts.length > 0 && !hasResults && (
+      {archived && (
+        <p className="rounded-xl bg-slate-100 p-3 text-sm">
+          Past league night · View the roster, cards and results here.
+        </p>
+      )}
+      {date > today && (
+        <p className="rounded-xl bg-emerald-50 p-3 text-sm">
+          On the calendar. Come back on {nightLabel(date)} to open check-in.
+        </p>
+      )}
+      {!leagueStateExists && date >= today && (
+        <div className="text-right">
+          <button
+            className="text-sm font-bold text-slate-600 underline"
+            onClick={() => {
+              if (!window.confirm('Cancel ' + nightLabel(date) + ' and remove it from the calendar?')) return;
+              setErrorMsg(null);
+              void cancelUnopenedNight(eventId).catch((err) => setErrorMsg(actionMessage(err)));
+            }}
+          >
+            Cancel scheduled night
+          </button>
+        </div>
+      )}
+      {conflicts.length > 0 && !hasResults && !archived && (
         <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
           More than one player entered {conflicts.join(', ')}.{' '}
-          {checkInClosed ? 'Reopen check-in to correct the roster.' : 'Check the numbers before building cards.'}
+          {checkInClosed
+            ? 'Reopen check-in to correct the roster.'
+            : 'Check the numbers before building cards.'}
         </p>
       )}
       {errorMsg && (
@@ -285,45 +340,59 @@ export const LeagueOperationsDemo: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="max-w-md space-y-3">
                 <h2 className="text-xl font-bold">
-                  {!leagueStateExists
-                    ? 'Ready for the first player?'
-                    : checkInClosed
-                      ? 'Tonight’s roster'
-                      : 'Scan to check in'}
+                  {date !== today
+                    ? 'Roster'
+                    : !leagueStateExists
+                      ? 'Ready for the first player?'
+                      : checkInClosed
+                        ? 'Tonight’s roster'
+                        : 'Scan to check in'}
                 </h2>
                 <p className="text-sm text-slate-600">
-                  {!leagueStateExists
-                    ? 'Open check-in to start taking names.'
-                    : hasResults
-                      ? 'See Results for scores and bag tags.'
-                      : checkInClosed
-                        ? 'Review the roster. Reopening check-in clears any cards you’ve built.'
-                        : 'Players can use their phones or check in at the table. Mark the ace pot paid when you collect it.'}
+                  {date !== today
+                    ? ''
+                    : !leagueStateExists
+                      ? 'Open check-in to start taking names.'
+                      : hasResults
+                        ? 'See Results for scores and bag tags.'
+                        : checkInClosed
+                          ? 'Review the roster. Reopening check-in clears any cards you’ve built.'
+                          : 'Players can use their phones or check in at the table. Mark the ace pot paid when you collect it.'}
                 </p>
-                {!hasResults && (
+                {date === today && !hasResults && (
                   <button
                     onClick={() => {
                       if (
                         cards.length &&
-                        !window.confirm('Reopen check-in and clear the current cards? Players stay on the roster.')
+                        !window.confirm(
+                          'Reopen check-in and clear the current cards? Players stay on the roster.',
+                        )
                       )
                         return;
                       setEditingCards(false);
-                      void runAction(() => persistCards([], false, !checkInClosed));
+                      void runAction(() =>
+                        leagueStateExists
+                          ? persistCards([], false, !checkInClosed)
+                          : openLeagueNight(eventId),
+                      );
                     }}
                     className="rounded-lg bg-green-700 px-4 py-2.5 text-sm font-bold text-white"
                   >
-                    {!leagueStateExists ? 'Open check-in' : checkInClosed ? 'Reopen check-in' : 'Close check-in'}
+                    {!leagueStateExists
+                      ? 'Open check-in'
+                      : checkInClosed
+                        ? 'Reopen check-in'
+                        : 'Close check-in'}
                   </button>
                 )}
-                {!!players.length && !hasResults && (
+                {!!players.length && date === today && !hasResults && (
                   <button className="ml-3 text-sm font-bold text-green-800" onClick={() => setStep(1)}>
                     Go to cards →
                   </button>
                 )}
               </div>
               {!checkInClosed && (
-                <div className="text-center mx-auto sm:mx-0">
+                <div className="order-first mx-auto text-center sm:order-last sm:mx-0">
                   <QRCodeSVG value={checkInUrl} size={166} level="M" marginSize={4} />
                   <a
                     href={checkInUrl}
@@ -336,19 +405,22 @@ export const LeagueOperationsDemo: React.FC = () => {
                 </div>
               )}
             </div>
-            {(!checkInClosed || pendingClaims > 0) && (
+            {date === today && (!checkInClosed || pendingClaims > 0) && (
               <details className="rounded-xl bg-white border p-3 border-slate-200">
                 <summary className="cursor-pointer p-1 text-green-800 font-bold">
-                  Add a walk-up or find a player{pendingClaims > 0 && ' · Requests to review (' + pendingClaims + ')'}
+                  Add a walk-up or find a player
+                  {pendingClaims > 0 && ' · Requests to review (' + pendingClaims + ')'}
                 </summary>
-                <MemberLeagueDemo staff snapshot={snapshot} />
+                <MemberLeagueDemo eventId={eventId} staff snapshot={snapshot} />
               </details>
             )}
             <p className="text-sm font-semibold">
               {players.length} checked in · {spotsyTagCount} Spotsy tags · {staffordTagCount} Stafford tags
             </p>
             {!players.length && leagueStateExists && (
-              <p className="text-sm text-slate-600">The first player will appear here as soon as they check in.</p>
+              <p className="text-sm text-slate-600">
+                The first player will appear here as soon as they check in.
+              </p>
             )}
             {players.length > 0 && (
               <RosterTable
@@ -365,15 +437,19 @@ export const LeagueOperationsDemo: React.FC = () => {
 
       {activeStep === 1 && (
         <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 card-shadow">
-          {published && cards.length > 0 && !editingCards && (
+          {date !== today && !cards.length && <p>No cards saved for this date.</p>}
+          {(published || archived) && cards.length > 0 && !editingCards && (
             <Callout cards={cards} copied={copied} copyCallout={copyCallout} />
           )}
-          {published && !hasResults && (
-            <button className="text-sm font-bold text-green-800" onClick={() => setEditingCards(!editingCards)}>
+          {date === today && published && !hasResults && (
+            <button
+              className="text-sm font-bold text-green-800"
+              onClick={() => setEditingCards(!editingCards)}
+            >
               {editingCards ? 'Back to call-out' : 'Edit cards'}
             </button>
           )}
-          {!hasResults && (!published || editingCards) && (
+          {date === today && !hasResults && (!published || editingCards) && (
             <>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
@@ -403,7 +479,9 @@ export const LeagueOperationsDemo: React.FC = () => {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <Metric value={players.length} label="Roster" />
                 <label className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
-                  <span className="block text-[10px] font-bold uppercase text-slate-500">Target card size</span>
+                  <span className="block text-[10px] font-bold uppercase text-slate-500">
+                    Target card size
+                  </span>
                   <select
                     value={targetCardSize}
                     onChange={(event) => {
@@ -416,7 +494,9 @@ export const LeagueOperationsDemo: React.FC = () => {
                   </select>
                 </label>
                 <label className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
-                  <span className="block text-[10px] font-bold uppercase text-slate-500">First starting hole</span>
+                  <span className="block text-[10px] font-bold uppercase text-slate-500">
+                    First starting hole
+                  </span>
                   <select
                     value={firstHole}
                     onChange={(event) => {
@@ -437,8 +517,8 @@ export const LeagueOperationsDemo: React.FC = () => {
               {!!cards.length && <CardGrid cards={cards} movePlayer={movePlayer} updateHole={updateHole} />}
               {cards.length > 0 && !validCards && (
                 <p className="text-sm font-bold text-rose-700">
-                  Check that every player is on one card. Use a different starting hole for each group of 1–4 players.
-                  Rebuild cards if the roster changed.
+                  Check that every player is on one card. Use a different starting hole for each group of 1–4
+                  players. Rebuild cards if the roster changed.
                 </p>
               )}
               {cards.length > 0 && !published && (
@@ -465,7 +545,7 @@ export const LeagueOperationsDemo: React.FC = () => {
 
       {activeStep === 2 &&
         ((published && cards.length > 0) || hasResults ? (
-          <ResultsImportDemo snapshot={snapshot} />
+          <ResultsImportDemo snapshot={snapshot} archived={archived && hasResults} />
         ) : (
           <p className="p-4">
             Finalize cards before importing scores.{' '}
@@ -639,7 +719,10 @@ const RosterTable: React.FC<{
             <td className="px-3 py-2 text-slate-500 max-md:px-1 max-md:text-right">
               {new Date(player.checkedInAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
               {!checkInClosed && (
-                <button className="ml-2 text-rose-700 underline max-md:py-2" onClick={() => removePlayer(player)}>
+                <button
+                  className="ml-2 text-rose-700 underline max-md:py-2"
+                  onClick={() => removePlayer(player)}
+                >
                   Remove
                 </button>
               )}
@@ -690,8 +773,8 @@ const CardGrid: React.FC<{
               <div>
                 <p className="text-xs font-bold">{player.name}</p>
                 <p className="text-[10px] text-slate-500">
-                  {player.division} · Spotsy {player.spotsyTag ?? '—'} · Stafford {player.staffordTag ?? '—'} · Ace{' '}
-                  {player.acePotPaid ? '✓' : '—'}
+                  {player.division} · Spotsy {player.spotsyTag ?? '—'} · Stafford {player.staffordTag ?? '—'}{' '}
+                  · Ace {player.acePotPaid ? '✓' : '—'}
                 </p>
               </div>
               <select

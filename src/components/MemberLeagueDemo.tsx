@@ -2,7 +2,7 @@ import { actionMessage } from '../lib/firebase';
 import React, { useEffect, useState } from 'react';
 import { playerLabel } from '../lib/playerLabel';
 import { useAuth } from '../context/AuthContext';
-import { DEMO_EVENT_ID, checkInFormValues } from '../lib/memberDemo';
+import { checkInFormValues } from '../lib/memberDemo';
 import {
   DEMO_DIVISIONS,
   checkInFirestoreMember,
@@ -16,9 +16,11 @@ import {
 } from '../lib/leagueFirestore';
 
 export function MemberLeagueDemo({
+  eventId,
   staff = false,
   snapshot: sharedSnapshot,
 }: {
+  eventId: string;
   staff?: boolean;
   snapshot?: FirestoreLeagueSnapshot | null;
 }) {
@@ -64,11 +66,11 @@ export function MemberLeagueDemo({
     return subscribeLeagueData({
       uid: user.uid,
       isAdmin,
-      eventId: DEMO_EVENT_ID,
+      eventId,
       onChange: setLocalSnapshot,
       onError: () => setSyncError(true),
     });
-  }, [shared, user, isAdmin]);
+  }, [shared, user, isAdmin, eventId]);
 
   const rawMembers = snapshot?.rawMembers || [];
   const guestDirectory = snapshot?.guestDirectory || [];
@@ -76,7 +78,7 @@ export function MemberLeagueDemo({
   const rawAttendance = snapshot?.rawAttendance || [];
   const rawPayments = snapshot?.rawPayments || [];
   const rawClaims = snapshot?.rawClaims || [];
-  const leagueState = snapshot?.leagueState || defaultLeagueState(DEMO_EVENT_ID);
+  const leagueState = snapshot?.leagueState || defaultLeagueState(eventId);
   const leagueStateExists = Boolean(snapshot?.leagueStateExists);
   const hasResults = leagueState.hasResults;
   const memberCheckInBlocked = !leagueStateExists || leagueState.locked || hasResults;
@@ -84,7 +86,7 @@ export function MemberLeagueDemo({
   const myMember = user ? rawMembers.find((m) => m.authUid === user.uid) : undefined;
   const selectedId = staff ? selection : myMember?.id;
   const selectedMember = rawMembers.find((m) => m.id === selectedId);
-  const selectedAttendance = rawAttendance.find((a) => a.memberId === selectedId && a.eventId === DEMO_EVENT_ID);
+  const selectedAttendance = rawAttendance.find((a) => a.memberId === selectedId && a.eventId === eventId);
 
   useEffect(() => {
     if (staff || editingProfile.current) return;
@@ -104,7 +106,7 @@ export function MemberLeagueDemo({
 
   useEffect(() => {
     if (!snapshot) return;
-    const values = checkInFormValues(snapshot.state, selectedId);
+    const values = checkInFormValues(snapshot.state, selectedId, eventId);
     setDivision(values.division);
     setTag(values.tag);
     setStafford(values.stafford);
@@ -121,7 +123,7 @@ export function MemberLeagueDemo({
   function selectMember(id: string) {
     setSelection(id);
     if (snapshot) {
-      const values = checkInFormValues(snapshot.state, id);
+      const values = checkInFormValues(snapshot.state, id, eventId);
       setDivision(values.division);
       setTag(values.tag);
       setStafford(values.stafford);
@@ -158,7 +160,7 @@ export function MemberLeagueDemo({
     setCheckingIn(true);
     try {
       await checkInFirestoreMember({
-        eventId: DEMO_EVENT_ID,
+        eventId,
         member: selectedMember,
         existingAttendance: selectedAttendance,
         leagueState,

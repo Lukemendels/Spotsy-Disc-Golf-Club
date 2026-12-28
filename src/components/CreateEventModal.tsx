@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { ScheduleNight } from "./LeagueSchedule";
 import { doc, setDoc } from "firebase/firestore";
 import { CategoryType, Course, Event } from "../types";
 import { useAuth } from "../context/AuthContext";
@@ -39,18 +40,17 @@ export const CreateEventModal: React.FC<CreateEventModalProps> = ({
     }
   }, [selectedCourse, layout]);
 
+  const [league, setLeague] = useState(false);
   if (!isOpen) return null;
-
-  const applyThursdayLeaguePreset = () => {
-    const loriella = courses.find((course) => course.id === "loriella-park");
-    setTitle("Thursday Night League");
-    setCategory("League");
-    if (loriella) {
-      setCourseId(loriella.id);
-      setLayout(loriella.layouts[0] || "");
-    }
-    setDescription("Weekly Spotsy league night. Organizer can add check-in, fees, divisions, and other current details here.");
-  };
+  if (league) return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
+      <ScheduleNight cancel={() => setLeague(false)} onSave={() => {
+        setLeague(false);
+        onSuccess?.();
+        onClose();
+      }} />
+    </div>
+  );
 
   const resetForm = () => {
     setTitle("");
@@ -145,7 +145,7 @@ export const CreateEventModal: React.FC<CreateEventModalProps> = ({
             <div className="p-2 bg-amber-500/20 text-amber-400 rounded-lg"><ShieldCheck className="w-5 h-5" /></div>
             <div>
               <h3 className="text-lg font-bold text-white">Create Club Event</h3>
-              <p className="text-xs text-amber-300">This adds a calendar listing. League check-in is separate.</p>
+              <p className="text-xs text-amber-300">For a Thursday roster and check-in link, use the league option below.</p>
             </div>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition"><X className="w-5 h-5" /></button>
@@ -154,8 +154,8 @@ export const CreateEventModal: React.FC<CreateEventModalProps> = ({
         <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-4">
           {errorMsg && <div className="p-3 bg-rose-950 border border-rose-800 text-rose-200 text-xs rounded-xl">{errorMsg}</div>}
 
-          <button type="button" onClick={applyThursdayLeaguePreset} className="w-full flex items-center justify-center gap-2 rounded-xl border border-amber-700 bg-amber-950/40 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-950/70">
-            <Wand2 className="w-3.5 h-3.5" /> Start from Thursday Night League preset
+          <button type="button" onClick={() => setLeague(true)} className="w-full flex items-center justify-center gap-2 rounded-xl border border-amber-700 bg-amber-950/40 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-950/70">
+            <Wand2 className="w-3.5 h-3.5" /> Schedule Thursday Night League
           </button>
 
           <div>

@@ -22,8 +22,8 @@ export function initialState(): DemoState {
 export function loadMembers(): DemoState { try { return JSON.parse(localStorage.getItem(MEMBER_STORAGE_KEY) || 'null') || initialState(); } catch { return initialState(); } }
 export function saveMembers(state: DemoState) { localStorage.setItem(MEMBER_STORAGE_KEY, JSON.stringify(state)); window.dispatchEvent(new CustomEvent(MEMBER_EVENT)); }
 export function memberForIdentity(state: DemoState, authId: string) { return state.members.find(m => m.id === state.identities.find(i => i.authId === authId)?.memberId); }
-export function checkInFormValues(state: DemoState, memberId?: string) {
-  const a = state.attendance.find(a => a.eventId === DEMO_EVENT_ID && a.memberId === memberId);
+export function checkInFormValues(state: DemoState, memberId?: string, eventId = DEMO_EVENT_ID) {
+  const a = state.attendance.find(a => a.eventId === eventId && a.memberId === memberId);
   return { division: a?.division || 'MA4', tag: a?.spotsyTag?.toString() || '', stafford: a?.staffordTag?.toString() || '', ace: a?.aceRequested || false };
 }
 export function replaceAttendance(state: DemoState, attendance: Attendance[]): DemoState {
@@ -76,13 +76,13 @@ export function parseResultRows(rows: unknown[][]): ResultRow[] {
   if (!parsed.length) throw new Error('No player rows found');
   return parsed;
 }
-export function reconcile(state: DemoState, rows: ResultRow[], choices: Record<number, string> = {}) {
+export function reconcile(state: DemoState, rows: ResultRow[], choices: Record<number, string> = {}, eventId = DEMO_EVENT_ID) {
   const duplicate = new Set(rows.filter((r, i) => choices[i] !== 'exclude' && r.username && rows.some((other, j) => choices[j] !== 'exclude' && j !== i && other.username === r.username)).map(r => r.username));
   const resolved = rows.map((row, i) => {
     const exact = row.username ? state.mappings.filter(m => m.username === row.username) : [];
     const memberId = choices[i] || (exact.length === 1 ? exact[0].memberId : '');
     const member = state.members.find(m => m.id === memberId);
-    const attendance = state.attendance.find(a => a.memberId === memberId && a.eventId === DEMO_EVENT_ID);
+    const attendance = state.attendance.find(a => a.memberId === memberId && a.eventId === eventId);
     let issue = memberId === 'exclude' ? '' : row.error || (duplicate.has(row.username) ? 'Duplicate username in workbook' : '');
     if (!issue && memberId !== 'exclude') {
       if (!member) issue = row.username ? 'Choose the player for this username' : 'Choose the player for this score';
@@ -93,7 +93,7 @@ export function reconcile(state: DemoState, rows: ResultRow[], choices: Record<n
   });
   const ids = resolved.filter(r => r.memberId && r.memberId !== 'exclude').map(r => r.memberId);
   resolved.forEach(r => { if (r.memberId !== 'exclude' && ids.filter(id => id === r.memberId).length > 1) r.issue = 'Two scores for the same player'; });
-  const missing = state.attendance.filter(a => a.eventId === DEMO_EVENT_ID && !ids.includes(a.memberId));
+  const missing = state.attendance.filter(a => a.eventId === eventId && !ids.includes(a.memberId));
   return { resolved, missing, ready: resolved.every(r => !r.issue) && !missing.length && ids.length > 0 };
 }
 export function commitResults(state: DemoState, rows: ResultRow[], choices: Record<number, string>, filename: string): DemoState {

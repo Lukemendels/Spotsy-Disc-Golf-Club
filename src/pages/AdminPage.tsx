@@ -3,7 +3,8 @@ import { collection, deleteDoc, doc, getDocs, updateDoc, writeBatch } from "fire
 import { Course, Event, Officer, Round } from "../types";
 import { useAuth } from "../context/AuthContext";
 import { CreateEventModal } from "../components/CreateEventModal";
-import { LeagueOperationsDemo } from "../components/LeagueOperationsDemo";
+import { ClubOpsPage } from "./ClubOpsPage";
+import { nightDate } from "../lib/leagueDates";
 import { PresidentAccess } from "../components/PresidentAccess";
 import { seedFirestoreIfEmpty } from "../data/seedData";
 import { db, handleFirestoreError, OperationType } from "../lib/firebase";
@@ -181,7 +182,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
         ))}
       </div>
 
-      {activeSubTab === "leagueOps" && <LeagueOperationsDemo />}
+      {activeSubTab === "leagueOps" && <ClubOpsPage events={events} />}
 
       {activeSubTab === "events" && (
         <div className="space-y-3">
@@ -200,10 +201,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
                   <h4 className="font-bold text-slate-900 text-sm">{evt.title}</h4>
                   <p className="text-xs text-slate-500 line-clamp-1">{evt.description}</p>
                 </div>
-                <button onClick={() => void handleDeleteEvent(evt.id)} className="bg-rose-50 hover:bg-rose-100 text-rose-700 p-1.5 rounded-lg border border-rose-200 text-xs flex items-center gap-1 shrink-0 font-bold">
+                {nightDate(evt.id) ? (
+                  <span className="text-xs font-bold text-green-800">Managed under Run league night</span>
+                ) : <button onClick={() => void handleDeleteEvent(evt.id)} className="bg-rose-50 hover:bg-rose-100 text-rose-700 p-1.5 rounded-lg border border-rose-200 text-xs flex items-center gap-1 shrink-0 font-bold">
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Delete</span>
-                </button>
+                </button>}
               </div>
             ))}
           </div>

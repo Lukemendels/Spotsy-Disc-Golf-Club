@@ -6,6 +6,7 @@ import {
   getDocs,
   onSnapshot,
   query,
+  runTransaction,
   setDoc,
   where,
   writeBatch,
@@ -272,13 +273,13 @@ function assembleSnapshot(
 export function subscribeLeagueData({
   uid,
   isAdmin,
-  eventId = DEMO_EVENT_ID,
+  eventId,
   onChange,
   onError,
 }: {
   uid: string;
   isAdmin: boolean;
-  eventId?: string;
+  eventId: string;
   onChange: (snapshot: FirestoreLeagueSnapshot) => void;
   onError?: (err: unknown) => void;
 }): Unsubscribe {
@@ -425,7 +426,7 @@ export function subscribeLeagueData({
         report(OperationType.LIST, 'udiscMappings'),
       ),
       onSnapshot(
-        query(collection(db, 'leagueAttendance'), where('ownerUid', '==', uid)),
+        query(collection(db, 'leagueAttendance'), where('ownerUid', '==', uid), where('eventId', '==', eventId)),
         (snap) => {
           rawAttendance = snap.docs.map((d) => d.data() as FirestoreAttendanceDoc);
           emit('attendance');
@@ -433,7 +434,7 @@ export function subscribeLeagueData({
         report(OperationType.LIST, 'leagueAttendance'),
       ),
       onSnapshot(
-        query(collection(db, 'leaguePayments'), where('ownerUid', '==', uid)),
+        query(collection(db, 'leaguePayments'), where('ownerUid', '==', uid), where('eventId', '==', eventId)),
         (snap) => {
           rawPayments = snap.docs.map((d) => d.data() as FirestorePaymentDoc);
           emit('payments');
@@ -652,7 +653,7 @@ export async function createFirestoreGuestMember(
 }
 
 export async function checkInFirestoreMember({
-  eventId = DEMO_EVENT_ID,
+  eventId,
   member,
   existingAttendance,
   leagueState,
@@ -661,7 +662,7 @@ export async function checkInFirestoreMember({
   isAdmin,
   fields,
 }: {
-  eventId?: string;
+  eventId: string;
   member: FirestoreMemberDoc;
   existingAttendance?: FirestoreAttendanceDoc;
   leagueState: FirestoreLeagueStateDoc;
@@ -725,7 +726,7 @@ export async function checkInFirestoreMember({
 }
 
 export async function updateFirestoreAttendanceAndPayment({
-  eventId = DEMO_EVENT_ID,
+  eventId,
   attendance,
   existingPayment,
   division,
@@ -734,7 +735,7 @@ export async function updateFirestoreAttendanceAndPayment({
   aceConfirmed,
   confirmedByUid,
 }: {
-  eventId?: string;
+  eventId: string;
   attendance: FirestoreAttendanceDoc;
   existingPayment?: FirestorePaymentDoc;
   division?: string;
@@ -771,12 +772,12 @@ export async function updateFirestoreAttendanceAndPayment({
 }
 
 export async function removeFirestoreAttendance({
-  eventId = DEMO_EVENT_ID,
+  eventId,
   attendanceId,
   leagueState,
   hasResults,
 }: {
-  eventId?: string;
+  eventId: string;
   attendanceId: string;
   leagueState: FirestoreLeagueStateDoc;
   hasResults: boolean;
@@ -815,6 +816,29 @@ export async function saveFirestoreLeagueState(
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `leagueState/${leagueState.eventId}`);
   }
+}
+
+// Opening and cancelling both read the same pair of documents. A second
+// organizer cannot cancel an active roster or reopen an already played night.
+export async function openLeagueNight(eventId: string) {
+  const state = doc(db, 'leagueState', eventId);
+  await runTransaction(db, async tx => {
+    const calendar = await tx.get(doc(db, 'events', eventId));
+    if (!calendar.exists()) throw new Error('This league night is no longer scheduled.');
+    if ((await tx.get(state)).exists()) throw new Error('This roster already exists. Refresh to see it.');
+    tx.set(state, defaultLeagueState(eventId));
+  });
+}
+
+export async function cancelUnopenedNight(eventId: string) {
+  const calendar = doc(db, 'events', eventId);
+  await runTransaction(db, async tx => {
+    if (!(await tx.get(calendar)).exists()) throw new Error('This league night is no longer scheduled.');
+    if ((await tx.get(doc(db, 'leagueState', eventId))).exists()) {
+      throw new Error('Check-in has already opened. Keep this night for your records.');
+    }
+    tx.delete(calendar);
+  });
 }
 
 export async function saveFirestoreLeagueCardsAndState({
@@ -938,6 +962,8 @@ export async function reviewFirestoreClaim({
   coreBatch.set(doc(db, 'leagueMembers', target.id), {
     ...target,
     authUid: claim.authId,
+    // The organizer has confirmed the named guest in person. The other profile fields are optional.
+    profileComplete: true,
     guest: false,
     updatedAt: now,
   } satisfies FirestoreMemberDoc);
@@ -1038,7 +1064,7 @@ async function sha256Hex(input: string): Promise<string> {
 }
 
 export async function commitFirestoreResults({
-  eventId = DEMO_EVENT_ID,
+  eventId,
   state,
   leagueState,
   rows,
@@ -1046,7 +1072,7 @@ export async function commitFirestoreResults({
   filename,
   importedByUid,
 }: {
-  eventId?: string;
+  eventId: string;
   state: DemoState;
   leagueState: FirestoreLeagueStateDoc;
   rows: ResultRow[];
@@ -1054,7 +1080,7 @@ export async function commitFirestoreResults({
   filename: string;
   importedByUid: string;
 }): Promise<{ repeated: boolean; importId: string }> {
-  const preview = reconcile(state, rows, choices);
+  const preview = reconcile(state, rows, choices, eventId);
   if (!preview.ready) {
     throw new Error('Match each player to a score before saving.');
   }
