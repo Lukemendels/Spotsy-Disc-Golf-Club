@@ -24,7 +24,6 @@ export const INITIAL_COURSES: Course[] = [
     sourceUrl: "https://udisc.com/courses/loriella-park-4MIw",
     notes: "18 holes with two tee sets and red/yellow basket positions. No Gold layout.",
     holes: 18,
-    image: "https://images.unsplash.com/photo-1593111774601-dfbce7de160c?auto=format&fit=crop&w=800&q=80",
   },
   {
     id: "cannon-ridge",
@@ -43,7 +42,6 @@ export const INITIAL_COURSES: Course[] = [
     sourceUrl: "https://udisc.com/courses/cannon-ridge-PTRU",
     notes: "18-hole private course with multiple tee/basket combinations.",
     holes: 18,
-    image: "https://images.unsplash.com/photo-1511193311914-0346f16efe90?auto=format&fit=crop&w=800&q=80",
   },
   {
     id: "wilderness-ridge",
@@ -57,7 +55,6 @@ export const INITIAL_COURSES: Course[] = [
     sourceUrl: "https://udisc.com/courses/wilderness-ridge-FxkV",
     notes: "Wooded resort course. Check UDisc/resort information for current access details.",
     holes: 18,
-    image: "https://images.unsplash.com/photo-1587174486073-ae5e5cff23aa?auto=format&fit=crop&w=800&q=80",
   },
   {
     id: "hazel-grove-wpr",
@@ -71,7 +68,6 @@ export const INITIAL_COURSES: Course[] = [
     sourceUrl: "https://udisc.com/courses/hazel-grove-at-wpr-3QAd",
     notes: "9-hole course with short and long basket options; UDisc also maintains a full-course layout.",
     holes: 9,
-    image: "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=800&q=80",
   },
   {
     id: "curtis-memorial",
@@ -92,7 +88,6 @@ export const INITIAL_COURSES: Course[] = [
     sourceUrl: "https://udisc.com/courses/curtis-memorial-park-5Q2t",
     notes: "18 holes; three concrete tee sets and two basket sets per hole provide six physical combinations.",
     holes: 18,
-    image: "https://images.unsplash.com/photo-1530549387789-4c1017266635?auto=format&fit=crop&w=800&q=80",
   },
   {
     id: "pratt-park",
@@ -106,7 +101,6 @@ export const INITIAL_COURSES: Course[] = [
     sourceUrl: "https://udisc.com/courses/john-lee-pratt-park-dgc-MyoP",
     notes: "UDisc currently cautions that the back nine is in poor/abandoned condition; check before playing.",
     holes: 18,
-    image: "https://images.unsplash.com/photo-1530549387789-4c1017266635?auto=format&fit=crop&w=800&q=80",
   },
   {
     id: "six-bears-goat",
@@ -120,7 +114,6 @@ export const INITIAL_COURSES: Course[] = [
     sourceUrl: "https://udisc.com/courses/6-b-and-g-Vfm1",
     notes: "Short 9-hole putting/approach course behind the brewery; maximum throw is about 100 ft.",
     holes: 9,
-    image: "https://images.unsplash.com/photo-1511193311914-0346f16efe90?auto=format&fit=crop&w=800&q=80",
   },
   {
     id: "hawk-hollow",
@@ -134,7 +127,6 @@ export const INITIAL_COURSES: Course[] = [
     sourceUrl: "https://udisc.com/courses/hawk-hollow-bj5B",
     notes: "30-hole property; current UDisc scoring layout is the 18-hole April 2026 layout. Check access/status before traveling.",
     holes: 30,
-    image: "https://images.unsplash.com/photo-1511193311914-0346f16efe90?auto=format&fit=crop&w=800&q=80",
   },
 ];
 

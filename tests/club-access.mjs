@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import {
-  collection,
+  collection, documentId, query, where,
   connectFirestoreEmulator,
   deleteDoc,
   doc,
@@ -67,6 +67,34 @@ try {
   for (const name of ['leagueState', 'leagueCards', 'leagueImports']) {
     await denied(deleteDoc(doc(president.db, name, 'test')));
   }
+  const visitorApp = initializeApp({projectId:'demo-spotsy',apiKey:'demo-key'}, 'visitor');
+  apps.push(visitorApp);
+  const visitor = getFirestore(visitorApp);
+  connectFirestoreEmulator(visitor, '127.0.0.1', 8080);
+  const photo = (db, id = 'loriella-park') => doc(db, 'coursePhotos', id);
+  const cover = { jpeg: '/9j/' + 'a'.repeat(131068), description: 'Fairway', credit: 'Club' };
+  const ids = [...readFileSync('src/data/seedData.ts','utf8').split('export const INITIAL_OFFICERS')[0].matchAll(/    id: "([^"]+)"/g)].map(m => m[1]);
+  assert.equal(ids.length,8);
+  await setDoc(photo(president.db),cover);
+  assert.deepEqual((await getDocFromServer(photo(visitor))).data(),cover);
+  const gallery = query(collection(visitor,'coursePhotos'), where(documentId(),'in',ids));
+  assert.equal((await getDocsFromServer(gallery)).size,1);
+  await denied(list({db:visitor}, 'coursePhotos'));
+  await denied(getDocFromServer(photo(visitor, 'other')));
+  for (const reader of [visitor,player.db]) {
+    await denied(setDoc(photo(reader, 'pratt-park'),cover));
+    await denied(updateDoc(photo(reader), {description:'replace'}));
+    await denied(deleteDoc(photo(reader)));
+  }
+  await denied(setDoc(photo(president.db, 'unlisted'), cover));
+  for (const extra of [{jpeg:cover.jpeg+'abcd'},{jpeg:'data:image/svg+xml,unsafe'},{jpeg:'/9j/'+'.'.repeat(256)},
+      {description:'x'.repeat(161)},{credit:'x'.repeat(81)}, {email: president.email}]) {
+    await denied(setDoc(photo(president.db), {...cover,...extra}));
+  }
+  await updateDoc(photo(site.db),{credit:'Club photographer'});
+  await deleteDoc(photo(president.db));
+  await setDoc(photo(site.db),cover);
+  console.log('PASS visitor reads, president and maintainer writes, member denials, photo IDs, fields and size limits');
   const sample = {
     title: 'Test',
     category: 'League',
@@ -116,6 +144,9 @@ try {
   await deleteDoc(doc(president.db, 'rounds', 'outing'));
   await list(president, 'leaguePayments');
   await setDoc(office(site), { email: player.email });
+  await denied(deleteDoc(photo(president.db)));
+  await denied(setDoc(photo(president.db),cover));
+  await deleteDoc(photo(site.db));
   await denied(list(president, 'leaguePayments'));
   await list(player, 'leaguePayments');
   await deleteDoc(office(site));

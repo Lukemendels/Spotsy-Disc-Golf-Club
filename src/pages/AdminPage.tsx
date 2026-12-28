@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { CreateEventModal } from "../components/CreateEventModal";
 import { ClubOpsPage } from "./ClubOpsPage";
 import { nightDate } from "../lib/leagueDates";
+import { CoursePhotos } from "../components/CoursePhotos";
 import { PresidentAccess } from "../components/PresidentAccess";
 import { seedFirestoreIfEmpty } from "../data/seedData";
 import { db, handleFirestoreError, OperationType } from "../lib/firebase";
@@ -18,7 +19,7 @@ interface AdminPageProps {
   onRefresh?: () => void;
 }
 
-type AdminTab = "leagueOps" | "events" | "rounds" | "beginnerSignups" | "subs" | "seed" | "access";
+type AdminTab = "leagueOps" | "events" | "rounds" | "beginnerSignups" | "subs" | "seed" | "access" | "photos";
 
 export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, onRefresh }) => {
   const { user, isAdmin, isMaintainer, signInWithGoogle, ensureUserProfile } = useAuth();
@@ -145,6 +146,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
     { id: "events", label: `Manage Events (${events.length})` },
     { id: "rounds", label: `Moderation / Rounds (${rounds.length})` },
     { id: "beginnerSignups", label: "Beginner Signups" },
+    { id: "photos", label: "Course photos" },
     { id: "subs", label: "Newsletter Emails" },
   ];
   if (isMaintainer) tabs.push({ id: "access", label: "President access" }, { id: "seed", label: "Practice data" });
@@ -183,6 +185,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
       </div>
 
       {activeSubTab === "leagueOps" && <ClubOpsPage events={events} />}
+
+      {activeSubTab === "photos" && <CoursePhotos courses={courses} />}
 
       {activeSubTab === "events" && (
         <div className="space-y-3">
