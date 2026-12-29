@@ -1,182 +1,232 @@
-import React, { useState, useEffect } from "react";
-import { collection, onSnapshot, setDoc, doc } from "firebase/firestore";
-import { AuthProvider, useAuth } from "./context/AuthContext";
-import { Sidebar } from "./components/Sidebar";
-import { Header } from "./components/Header";
-import { MobileBottomNav } from "./components/MobileBottomNav";
-import { PWAInstaller } from "./components/PWAInstaller";
-import { HomePage } from "./pages/HomePage";
-import { EventsPage } from "./pages/EventsPage";
-import { RoundsPage } from "./pages/RoundsPage";
-import { NewToDiscGolfPage } from "./pages/NewToDiscGolfPage";
-import { JoinClubPage } from "./pages/JoinClubPage";
-import { CoursesPage } from "./pages/CoursesPage";
-import { ClubOpsPage } from "./pages/ClubOpsPage";
-import { LeagueCheckInPage } from "./pages/LeagueCheckInPage";
-import { LeadershipPage } from "./pages/LeadershipPage";
-import { AdminPage } from "./pages/AdminPage";
-import { CommunityFeedPage } from "./pages/CommunityFeedPage";
-import { INITIAL_COURSES, INITIAL_OFFICERS } from "./data/seedData";
-import { PlayerNight } from "./pages/LeagueCheckInPage";
-import { db, handleFirestoreError, OperationType } from "./lib/firebase";
-import { Event, Round } from "./types";
-import { Check, Calendar, Users, GraduationCap, Sparkles, MapPin, UserCheck, ShieldAlert, Home, Wrench, MessagesSquare } from "lucide-react";
+import React, { useEffect, useState } from 'react';
+import { collection, onSnapshot } from 'firebase/firestore';
+import { CalendarDays, Home, MessagesSquare, MapPin, Users, LogOut, Settings2 } from 'lucide-react';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { db } from './lib/firebase';
+import { ClubContext, usePublicClub, route, go, link } from './lib/clubhouse';
+import { useClubDay } from './components/LeagueSchedule';
+import { PWAInstaller } from './components/PWAInstaller';
+import { HomePage } from './pages/HomePage';
+import { EventsPage } from './pages/EventsPage';
+import { RoundsPage } from './pages/RoundsPage';
+import { NewToDiscGolfPage } from './pages/NewToDiscGolfPage';
+import { JoinClubPage } from './pages/JoinClubPage';
+import { CoursesPage } from './pages/CoursesPage';
+import { LeagueCheckInPage, PlayerNight } from './pages/LeagueCheckInPage';
+import { LeadershipPage } from './pages/LeadershipPage';
+import { AdminPage } from './pages/AdminPage';
+import { CommunityFeedPage } from './pages/CommunityFeedPage';
+import { INITIAL_COURSES as courses, INITIAL_OFFICERS as officers } from './data/seedData';
+import type { Event, Round } from './types';
 
-function AppContent() {
-  const [activeTab, setActiveTab] = useState<string>("home");
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  const courses = INITIAL_COURSES;
-  const officers = INITIAL_OFFICERS;
-  const [rounds, setRounds] = useState<Round[]>([]);
-  const [events, setEvents] = useState<Event[]>([]);
-
-  const { user, isAdmin, authError, showBrowserFallback, standaloneUrl, clearAuthError } = useAuth();
-
+const nav = [
+  { key: 'home', title: 'Home', Icon: Home },
+  {
+    key: 'play',
+    title: 'Play',
+    Icon: CalendarDays,
+    children: [
+      ['play', 'Calendar'],
+      ['member', 'League check-in'],
+      ['rounds', 'Casual rounds'],
+    ],
+  },
+  { key: 'community', title: 'Community', Icon: MessagesSquare },
+  { key: 'courses', title: 'Courses', Icon: MapPin },
+  {
+    key: 'club',
+    title: 'Club',
+    Icon: Users,
+    children: [
+      ['club', 'New players'],
+      ['join', 'Membership'],
+      ['leadership', 'Contact'],
+    ],
+  },
+];
+function Clubhouse() {
+  const [[page, id], setRoute] = useState(route);
+  const {
+    user,
+    userProfile,
+    isAdmin,
+    authError,
+    showBrowserFallback,
+    standaloneUrl,
+    clearAuthError,
+    signInWithGoogle,
+    signOut,
+  } = useAuth();
+  const [privateData, setData] = useState<{ uid: string; events: Event[]; rounds: Round[] }>({
+    uid: '',
+    events: [],
+    rounds: [],
+  });
+  const [error, setError] = useState(false);
+  const club = usePublicClub(useClubDay());
   useEffect(() => {
-    if (!user) {
-      setEvents([]);
-      setRounds([]);
-      return;
-    }
-
-    const offRounds = onSnapshot(
-      collection(db, "rounds"),
-      (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Round));
-        setRounds(list);
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, "rounds");
-        } catch (wrapped) {
-          console.error(wrapped);
-        }
-      },
+    const update = () => setRoute(route());
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
+  }, []);
+  useEffect(() => {
+    const uid = user?.uid;
+    setData({ uid: uid || '', events: [], rounds: [] });
+    setError(false);
+    if (!uid) return;
+    const off = ['rounds', 'events'].map((key) =>
+      onSnapshot(
+        collection(db, key),
+        (snap) => {
+          const rows = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+          setData((old) => ({ ...old, uid, [key]: rows }));
+        },
+        () => setError(true),
+      ),
     );
-
-    const offEvents = onSnapshot(
-      collection(db, "events"),
-      (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Event));
-        setEvents(list);
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, "events");
-        } catch (wrapped) {
-          console.error(wrapped);
-        }
-      },
-    );
-
-    return () => {
-      offRounds();
-      offEvents();
-    };
-  }, [user]);
-
-  const handleJoinRoundFromHome = () => setActiveTab("rounds");
-
-  const handleCreateEvent = async (event: Event) => {
-    if (!user) throw new Error("Sign in with Google first.");
-    const now = new Date().toISOString();
-    const record = {
-      title: event.title.trim().slice(0, 160),
-      category: event.category,
-      courseId: event.courseId,
-      layout: event.layout || "",
-      startDateTime: event.startDateTime,
-      description: event.description.trim().slice(0, 2000),
-      isOfficial: isAdmin ? Boolean(event.isOfficial) : false,
-      isDemo: Boolean(event.isDemo),
-      officialUrl: event.officialUrl || "",
-      createdBy: user.uid,
-      createdAt: now,
-    };
-    try {
-      await setDoc(doc(db, "events", event.id), record);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `events/${event.id}`);
-    }
-  };
-
-  const navItems = [
-    { id: "member", label: "League check-in", icon: UserCheck },
-    { id: "home", label: "Dashboard", icon: Home },
-    { id: "events", label: "Events", icon: Calendar },
-    { id: "rounds", label: "Casual Rounds", icon: Users },
-    { id: "community", label: "Community Feed", icon: MessagesSquare },
-    ...(isAdmin ? [{ id: "clubOps", label: "Run league night", icon: Wrench }] : []),
-    { id: "beginner", label: "New Players", icon: GraduationCap },
-    { id: "join", label: "Join Club", icon: Sparkles },
-    { id: "courses", label: "Courses", icon: MapPin },
-    { id: "leadership", label: "Leadership", icon: UserCheck },
-  ];
-
-  if (isAdmin) navItems.push({ id: "admin", label: "Manage club", icon: ShieldAlert });
-
+    return () => off.forEach((f) => f());
+  }, [user?.uid]);
+  const { events, rounds } = privateData.uid === user?.uid ? privateData : { events: [], rounds: [] };
+  const section = nav.find((n) => n.key === page || n.children?.some(([k]) => k === page));
+  const active = section?.key ?? (page === 'admin' ? 'admin' : 'home');
+  const name = userProfile?.displayName || user?.displayName || 'Player';
   return (
-    <div className="flex h-dvh text-slate-900 w-full bg-slate-50 text-slate-800 overflow-hidden font-sans">
-      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
-      <main className="flex-1 flex flex-col h-full overflow-hidden min-w-0">
-        {authError && (
-          <div role="alert" className="bg-rose-50 border-b border-rose-200 px-4 py-2 text-xs text-rose-900 flex items-center justify-between gap-3">
-            <span>{authError}</span>
-            <div className="flex items-center gap-3 shrink-0">
-              {showBrowserFallback && (
-                <a href={standaloneUrl} target="_blank" rel="noopener noreferrer" className="font-bold underline">
-                  Open in Browser to Sign In
-                </a>
+    <ClubContext.Provider value={club}>
+      <div className="flex h-dvh flex-col bg-[#f6f7f2] text-slate-900">
+        <header className="border-b border-black/10 bg-white">
+          <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6 gap-2">
+            <a
+              href="#/home"
+              aria-label="Spotsy Disc Golf Club home"
+              className="flex items-center gap-2 shrink-0"
+            >
+              <svg viewBox="0 0 48 48" className="size-10" aria-hidden="true">
+                <circle cx="24" cy="24" r="23" fill="#104436" />
+                <path d="M5 29Q24 6 42 19Q31 13 5 29" fill="#baf196" />
+                <ellipse cx="24" cy="26" rx="16" ry="3" fill="#fff" transform="rotate(-18 24 26)" />
+                <path d="m15 35 18-6-12 8z" fill="#c2ed88" />
+              </svg>
+              <span className="font-black leading-none text-xl tracking-tight text-[#103f32]">
+                Spotsy
+                <small className="block text-[9px] mt-1 uppercase tracking-[.15em]">Disc golf club</small>
+              </span>
+            </a>
+            <nav
+              aria-label="Main"
+              className="fixed bottom-0 inset-x-0 z-40 flex justify-around bg-white border-t border-black/10 pb-[env(safe-area-inset-bottom)] lg:static lg:border-none lg:gap-1"
+            >
+              {nav.map(({ key, title, Icon }) => (
+                <button
+                  key={key}
+                  onClick={() => go(key)}
+                  aria-current={active === key ? 'page' : undefined}
+                  className={
+                    'flex flex-col lg:flex-row items-center gap-1 lg:gap-2 py-3 px-2 lg:px-4 text-xs lg:text-sm font-bold lg:rounded-full ' +
+                    (active === key
+                      ? 'text-emerald-900 lg:bg-emerald-50'
+                      : 'text-slate-500 hover:text-emerald-900')
+                  }
+                >
+                  <Icon className="size-5 lg:hidden" />
+                  {title}
+                </button>
+              ))}
+            </nav>
+            <div className="flex gap-2 items-center min-w-0">
+              {isAdmin && (
+                <button className="primary !p-2 text-xs" onClick={() => go('admin')} aria-label="Manage club">
+                  <Settings2 className="size-4" />
+                  <span className="hidden sm:inline">Manage club</span>
+                </button>
               )}
-              <button onClick={clearAuthError} className="underline text-rose-700">Dismiss</button>
+              {user ? (
+                <>
+                  <button
+                    onClick={() => go('member')}
+                    className="max-w-28 truncate font-bold text-sm"
+                    title="My league"
+                  >
+                    {name}
+                  </button>
+                  <button aria-label="Sign out" onClick={() => void signOut()}>
+                    <LogOut className="size-4" />
+                  </button>
+                </>
+              ) : (
+                <button className="textlink text-xs" onClick={() => void signInWithGoogle()}>
+                  Sign in with Google
+                </button>
+              )}
             </div>
           </div>
-        )}
-        <Header events={events} activeTab={activeTab} setActiveTab={setActiveTab} mobileMenuOpen={mobileMenuOpen} setMobileMenuOpen={setMobileMenuOpen} />
-
-        {mobileMenuOpen && (
-          <div className="lg:hidden max-h-[65dvh] overflow-auto pb-16 bg-slate-900 text-slate-200 border-b border-slate-800 px-4 py-3 space-y-1 shrink-0 z-30">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button key={item.id} onClick={() => { setActiveTab(item.id); setMobileMenuOpen(false); }} className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium ${isActive ? "bg-green-600 text-white font-bold" : "text-slate-300 hover:bg-slate-800 hover:text-white"}`}>
-                  <div className="flex items-center gap-2.5"><Icon className="w-4 h-4" /><span>{item.label}</span></div>
-                  {isActive && <Check className="w-4 h-4" />}
-                </button>
-              );
-            })}
+        </header>
+        <main className="flex flex-col flex-1 min-h-0">
+          {authError && (
+            <div role="alert" className="p-3 bg-rose-50">
+              {authError}{' '}
+              {showBrowserFallback && (
+                <a href={standaloneUrl} className="textlink" target="_blank" rel="noopener noreferrer">
+                  Open in browser
+                </a>
+              )}{' '}
+              <button onClick={clearAuthError}>Dismiss</button>
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="p-3">
+              Some member details couldn’t load. Refresh to try again.
+            </p>
+          )}
+          <div key={page + ':' + id} className="overflow-y-auto flex-1">
+            <div className="mx-auto max-w-6xl px-4 sm:px-6 py-5 sm:py-8 space-y-5 pb-28">
+              {section?.children && (
+                <nav className="flex flex-wrap gap-2">
+                  {section.children.map(([k, label]) => (
+                    <button key={k} className={page === k ? 'primary' : 'secondary'} onClick={() => go(k)}>
+                      {label}
+                    </button>
+                  ))}
+                </nav>
+              )}
+              {active === 'home' && <HomePage />}
+              {page === 'play' && <EventsPage selected={id} events={events} />}
+              {page === 'member' && (
+                <div className="mx-auto max-w-xl">
+                  <PlayerNight link={id || undefined} />
+                </div>
+              )}
+              {page === 'rounds' && <RoundsPage rounds={rounds} courses={courses} />}
+              {page === 'community' && <CommunityFeedPage selected={id} />}
+              {page === 'courses' && <CoursesPage courses={courses} events={club.events} selected={id} />}
+              {page === 'club' && <NewToDiscGolfPage courses={courses} />}
+              {page === 'join' && <JoinClubPage />}
+              {page === 'leadership' && <LeadershipPage officers={officers} />}
+              {page === 'admin' &&
+                (isAdmin ? (
+                  <AdminPage
+                    key={user?.uid}
+                    events={events}
+                    rounds={rounds}
+                    courses={courses}
+                    officers={officers}
+                  />
+                ) : (
+                  <a className="textlink" href={link('home')}>
+                    Return home
+                  </a>
+                ))}
+              <PWAInstaller />
+            </div>
           </div>
-        )}
-
-        <div key={activeTab} className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-6 pb-20 lg:pb-8">
-          {activeTab === "member" && <PlayerNight />}
-          {activeTab === "home" && <HomePage events={events} rounds={rounds} courses={courses} onNavigate={setActiveTab} onJoinRound={handleJoinRoundFromHome} />}
-          {activeTab === "events" && <EventsPage events={events} courses={courses} onCreateEvent={handleCreateEvent} />}
-          {activeTab === "rounds" && <RoundsPage rounds={rounds} courses={courses} />}
-          {activeTab === "community" && <CommunityFeedPage />}
-          {activeTab === "clubOps" && <ClubOpsPage events={events} />}
-          {activeTab === "beginner" && <NewToDiscGolfPage courses={courses} />}
-          {activeTab === "join" && <JoinClubPage />}
-          {activeTab === "courses" && <CoursesPage courses={courses} events={events} onNavigateToEvents={() => setActiveTab("events")} />}
-          {activeTab === "leadership" && <LeadershipPage officers={officers} />}
-          {activeTab === "admin" && <AdminPage key={user?.uid} events={events} rounds={rounds} courses={courses} officers={officers} />}
-          <PWAInstaller />
-        </div>
-
-      </main>
-      <MobileBottomNav
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        mobileMenuOpen={mobileMenuOpen}
-        onToggleMenu={() => setMobileMenuOpen((open) => !open)}
-      />
-    </div>
+        </main>
+      </div>
+    </ClubContext.Provider>
   );
 }
-
 export default function App() {
-  const isLeagueCheckIn = new URLSearchParams(window.location.search).has("leagueCheckIn");
-  return <AuthProvider>{isLeagueCheckIn ? <LeagueCheckInPage /> : <AppContent />}</AuthProvider>;
+  return (
+    <AuthProvider>
+      {new URLSearchParams(location.search).has('leagueCheckIn') ? <LeagueCheckInPage /> : <Clubhouse />}
+    </AuthProvider>
+  );
 }

@@ -507,6 +507,80 @@ service cloud.firestore {
       allow delete: if listedCourse() && canManageClub();
     }
 
+    function ownsPublished(id, flag) {
+      let attendance = get(/databases/$(database)/documents/leagueAttendance/$(id)).data;
+      let eventId = attendance.eventId;
+      let state = get(/databases/$(database)/documents/leagueState/$(eventId)).data;
+      return attendance.ownerUid == request.auth.uid && state[flag]
+        && (flag != "hasResults" || !state.resultsReviewRequired);
+    }
+
+    // Only the public fields appear in these listings. Internal records retain their existing rules.
+    match /calendar/{id} {
+      function validListing(d) {
+        let event = getAfter(/databases/$(database)/documents/events/$(id)).data;
+        return d.keys().hasOnly(['title','category','courseId','layout','startDateTime','description','officialUrl','isOfficial'])
+          && event.isOfficial && !event.isDemo && d.isOfficial == true
+          && d.title == event.title && d.category == event.category && d.courseId == event.courseId
+          && d.layout == event.layout && d.startDateTime == event.startDateTime
+          && d.description == event.description && d.officialUrl == event.officialUrl
+          && (d.officialUrl == '' || isValidHttpsUrl(d.officialUrl));
+      }
+      allow read: if true;
+      allow create, update: if canManageClub() && validListing(request.resource.data);
+      allow delete: if canManageClub();
+    }
+
+    match /openRounds/{id} {
+      function roundAfter() {
+        return getAfter(/databases/$(database)/documents/rounds/$(id)).data;
+      }
+      function validListing(d) {
+        let r = roundAfter();
+        return d.keys().hasOnly(['courseId','teeTime','isBeginnerFriendly','spots'])
+          && d.courseId == r.courseId && d.teeTime == r.teeTime
+          && d.isBeginnerFriendly == r.isBeginnerFriendly
+          && r.status in ['open','full'] && d.spots == r.maxCapacity - r.participantIds.size();
+      }
+      allow read: if true;
+      allow create: if isAuthenticated() && roundAfter().organizerId == request.auth.uid && validListing(request.resource.data);
+      allow update: if isAuthenticated() && validListing(request.resource.data);
+      allow delete: if canManageClub() || (isAuthenticated() && roundAfter().organizerId == request.auth.uid);
+    }
+
+    match /clubPublic/details {
+      allow get: if true;
+      allow create, update: if canManageClub()
+        && request.resource.data.keys().hasOnly(['email','membership','announcement','expires','source'])
+        && (request.resource.data.email == '' || isValidEmail(request.resource.data.email))
+        && isBoundedString(request.resource.data.membership, 900)
+        && isBoundedString(request.resource.data.announcement, 600)
+        && request.resource.data.expires.matches('([0-9]{4}-[0-9]{2}-[0-9]{2})?')
+        && request.resource.data.source.matches('[0-9]{0,40}');
+    }
+    match /hiddenUpdates/{id} {
+      allow read: if true;
+      allow create, update: if canManageClub() && id.matches('[0-9]{1,40}')
+        && request.resource.data.keys().hasOnly(['hidden']) && request.resource.data.hidden == true;
+      allow delete: if canManageClub();
+    }
+
+    // Per-player projections. Never expose the raw roster, XLSX import or other cards.
+    match /myCards/{id} {
+      allow get: if canManageClub() || (isAuthenticated() && ownsPublished(id, "published"));
+      allow create, update: if canManageClub() && request.resource.data.keys().hasOnly(['hole','group'])
+        && request.resource.data.hole is int && request.resource.data.hole > 0
+        && isBoundedString(request.resource.data.group, 2000);
+      allow delete: if canManageClub();
+    }
+    match /myScores/{id} {
+      allow get: if canManageClub() || (isAuthenticated() && ownsPublished(id, "hasResults"));
+      allow create, update: if canManageClub() && request.resource.data.keys().hasOnly(['label','spotsy','stafford'])
+        && isNonEmptyString(request.resource.data.label, 50)
+        && request.resource.data.spotsy is int && request.resource.data.stafford is int;
+      allow delete: if canManageClub();
+    }
+
     match /events/{eventId} {
       allow get, list: if isAuthenticated();
       allow create: if canManageClub()

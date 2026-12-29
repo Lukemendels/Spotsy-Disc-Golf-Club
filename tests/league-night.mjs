@@ -132,7 +132,7 @@ try {
   await bob.getByPlaceholder('e.g., Thursday Night League').fill('Club workday');
   await bob.locator('input[type=date]').fill('2026-12-19');
   await bob.locator('textarea').fill('Meet at the practice basket.');
-  await button(bob, 'Save Event').click();
+  await button(bob, 'Publish event').click();
   await button(bob, 'Manage Events (1)').click();
   await bob.getByRole('heading', { name: 'Club workday' }).waitFor();
   await button(maintainer, 'Manage Events (1)').waitFor();
@@ -152,7 +152,10 @@ try {
   await button(bob, 'Cancel scheduled night').click();
   await button(bob, 'Manage Events (0)').waitFor();
   console.log('PASS calendar scheduling and cancellation before check-in');
-  const ops = async () => button(bob, 'Run league night').click();
+  const ops = async () => {
+    await button(bob, 'Manage club').click();
+    await button(bob, 'League night').click();
+  };
   await ops();
   await bob.getByLabel('League date').waitFor();
   assert.equal(await bob.getByLabel('League date').inputValue(), '2026-12-17');
@@ -261,7 +264,7 @@ try {
   assert.equal(await first.getByLabel('Division', { exact: true }).count(), 0);
   await button(bob, 'Finalize cards').click();
   await wait(bob, 'Copy call-out');
-  await wait(first, 'Cards are ready');
+  await wait(first, 'Start on hole 3');
   await checkCopy(bob);
   await capture(bob, 'cards');
   await phoneView(bob, 'holes', 'main section:nth-of-type(2)');
@@ -289,7 +292,8 @@ try {
   await checkCopy(bob);
   await button(bob, 'Save results').click();
   await wait(bob, '11 scores saved');
-  await wait(first, 'Scores are in');
+  await wait(first, 'Your score');
+  await wait(first, 'Spotsy #2 · Stafford #4');
   await wait(bob, '#2 → Alex River · @sample.alex.a');
   await wait(bob, '#4 → Alex River · @sample.alex.a');
   await wait(bob, 'Alex River · @sample.alex.a · Hole 2 · Entry paid');
@@ -354,7 +358,7 @@ try {
   assert.equal(await button(bob, 'Open check-in').count(), 0);
   await wait(bob, '0 checked in · 0 paid');
   await capture(bob, 'scheduled');
-  await button(bob, 'Events').click();
+  await button(bob, 'Play').click();
   const clubLinks = bob.getByRole('link', { name: 'League check-in', exact: true });
   await clubLinks.nth(1).waitFor();
   assert.equal(await clubLinks.count(), 2);
@@ -436,7 +440,8 @@ try {
   await wait(bob, '6 scores to review');
   await button(bob, 'Save results').click();
   await wait(bob, '6 scores saved');
-  await wait(second, 'Scores are in');
+  await wait(second, 'Your score');
+  await wait(second, 'Spotsy #2 · Stafford #4');
   await wait(bob, '#2 → Alex River · @sample.alex.b');
   await wait(bob, '#4 → Alex River · @sample.alex.b');
   await wait(bob, 'Alex River · @sample.alex.b · Hole 1 · Entry paid');
@@ -473,13 +478,13 @@ try {
   console.log(
     'PASS week two, 2 cards, wrong roster blocked, 6 scores, new ace and tags, repeat upload; every week-one document unchanged',
   );
-  await button(bob, 'Dashboard').click();
+  await button(bob, 'Home').click();
   maintainer.once('dialog', (d) => d.accept());
   await button(maintainer, 'Remove access').click();
   await wait(maintainer, 'No president assigned');
   await button(bob, 'Run league night').waitFor({ state: 'detached' });
   assert.equal(await button(bob, 'Manage club').count(), 0);
-  await button(maintainer, 'Run league night').click();
+  await button(maintainer, 'League night').click();
   await wait(maintainer, '11 scores saved');
   console.log('PASS live removal of the president role without changing scores or maintainer access');
   assert.deepEqual(errors, []);

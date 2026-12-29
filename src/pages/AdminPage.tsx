@@ -1,3 +1,5 @@
+import { ClubEditor } from "./CommunityFeedPage";
+import { useClub, changeListing, route } from "../lib/clubhouse";
 import React, { useState, useEffect } from "react";
 import { collection, deleteDoc, doc, getDocs, updateDoc, writeBatch } from "firebase/firestore";
 import { Course, Event, Officer, Round } from "../types";
@@ -19,12 +21,24 @@ interface AdminPageProps {
   onRefresh?: () => void;
 }
 
-type AdminTab = "leagueOps" | "events" | "rounds" | "beginnerSignups" | "subs" | "seed" | "access" | "photos";
+type AdminTab =
+  | "leagueOps"
+  | "events"
+  | "rounds"
+  | "beginnerSignups"
+  | "subs"
+  | "seed"
+  | "access"
+  | "photos"
+  | "details"
+  | "overview";
 
 export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, onRefresh }) => {
   const { user, isAdmin, isMaintainer, signInWithGoogle, ensureUserProfile } = useAuth();
   const [isEventModalOpen, setIsEventModalOpen] = useState(false);
-  const [activeSubTab, setActiveSubTab] = useState<AdminTab>("leagueOps");
+  const [activeSubTab, setActiveSubTab] = useState<AdminTab>(route()[1] === "league" ? "leagueOps" : "overview");
+  const club = useClub();
+  const [notice, setNotice] = useState("");
   const [beginnerSignups, setBeginnerSignups] = useState<any[]>([]);
   const [subscriptions, setSubscriptions] = useState<any[]>([]);
   const [loadingSignups, setLoadingSignups] = useState(false);
@@ -74,7 +88,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
   const handleDeleteEvent = async (eventId: string) => {
     if (!confirm("Delete this event from the club calendar? This cannot be undone.")) return;
     try {
-      await deleteDoc(doc(db, "events", eventId));
+      await changeListing(
+        events.find((e) => e.id === eventId)!,
+        false,
+        true,
+      );
       if (onRefresh) onRefresh();
     } catch (e) {
       handleFirestoreError(e, OperationType.DELETE, `events/${eventId}`);
@@ -85,7 +103,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
     if (!confirm("Remove this round and all its messages? This cannot be undone.")) return;
     try {
       const roundRef = doc(db, "rounds", roundId);
-      await updateDoc(roundRef, { status: "cancelled" });
+      const cancel = writeBatch(db);
+      cancel.update(roundRef, { status: "cancelled" });
+      cancel.delete(doc(db, "openRounds", roundId));
+      await cancel.commit();
       const messagesSnap = await getDocs(collection(db, "rounds", roundId, "messages"));
       if (messagesSnap.docs.length === 0) {
         await deleteDoc(roundRef);
@@ -142,10 +163,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
   }
 
   const tabs: Array<{ id: AdminTab; label: string }> = [
+    { id: "overview", label: "Overview" },
     { id: "leagueOps", label: "League night" },
     { id: "events", label: `Manage Events (${events.length})` },
     { id: "rounds", label: `Moderation / Rounds (${rounds.length})` },
     { id: "beginnerSignups", label: "Beginner Signups" },
+    { id: "details", label: "Club information" },
     { id: "photos", label: "Course photos" },
     { id: "subs", label: "Newsletter Emails" },
   ];
@@ -153,30 +176,41 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
 
   return (
     <div className="space-y-6">
-      <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl text-white shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-1.5 text-amber-400 text-xs font-bold uppercase tracking-wider mb-1">
-            <ShieldCheck className="w-4 h-4" />
-            <span>Spotsy Disc Golf Club</span>
-          </div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Club management</h1>
-          <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-xl">
-            Manage the calendar, rounds and signups.
-          </p>
-        </div>
-        <button onClick={() => setIsEventModalOpen(true)} className="bg-green-600 hover:bg-green-500 text-white font-bold px-4 py-2 rounded-lg text-xs shadow-xs flex items-center gap-1.5 shrink-0">
-          <Plus className="w-4 h-4" />
-          <span>New Club Event</span>
+      <div
+        className={
+          activeSubTab === "leagueOps"
+            ? "hidden sm:flex justify-between"
+            : "flex justify-between flex-wrap gap-2 items-center"
+        }
+      >
+        <h1 className="title">Manage club</h1>
+        <button className="secondary" onClick={() => setIsEventModalOpen(true)}>
+          New Club Event
         </button>
       </div>
-
-      <div className="flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-xl border border-slate-200 card-shadow text-xs font-bold">
+      <select
+        aria-label="Manage club sections"
+        className="sm:hidden entry"
+        value={activeSubTab}
+        onChange={(e) => setActiveSubTab(e.target.value as AdminTab)}
+      >
+        {tabs.map((tab) => (
+          <option key={tab.id} value={tab.id}>
+            {tab.label}
+          </option>
+        ))}
+      </select>
+      <div className="hidden sm:flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-xl border border-slate-200 card-shadow text-xs font-bold">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             onClick={() => setActiveSubTab(tab.id)}
             className={`px-3 py-1.5 rounded-lg transition ${
-              activeSubTab === tab.id ? (tab.id === "leagueOps" ? "bg-amber-500 text-slate-950" : "bg-slate-900 text-white") : "text-slate-600 hover:bg-slate-100"
+              activeSubTab === tab.id
+                ? tab.id === "leagueOps"
+                  ? "bg-amber-500 text-slate-950"
+                  : "bg-slate-900 text-white"
+                : "text-slate-600 hover:bg-slate-100"
             }`}
           >
             {tab.label}
@@ -184,6 +218,33 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
         ))}
       </div>
 
+      {activeSubTab === "overview" && (
+        <section className="panel space-y-4">
+          <p className="eyebrow">{club.tonight ? "On the course today" : "This week"}</p>
+          <h2 className="title">
+            {club.tonight
+              ? courses.find((c) => c.id === club.tonight.courseId)?.name + " · Thursday league"
+              : "Plan the next round"}
+          </h2>
+          <div className="flex gap-3 flex-wrap">
+            <button className="primary" onClick={() => setActiveSubTab("leagueOps")}>
+              Run league night
+            </button>
+            <a className="secondary" href="#/community">
+              Review group posts
+            </a>
+            <button className="secondary" onClick={() => setActiveSubTab("details")}>
+              Post an announcement
+            </button>
+            <button className="secondary" onClick={() => setActiveSubTab("beginnerSignups")}>
+              Review new player requests
+            </button>
+          </div>
+          {!club.info.email && <p>Add a public club email under Club information so players can reach you.</p>}
+        </section>
+      )}
+      {activeSubTab === "details" && (club.infoReady ? <ClubEditor /> : <p>Connecting to club information…</p>)}
+      {notice && <p role="status">{notice}</p>}
       {activeSubTab === "leagueOps" && <ClubOpsPage events={events} />}
 
       {activeSubTab === "photos" && <CoursePhotos courses={courses} />}
@@ -192,25 +253,64 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold text-slate-900">Events Directory</h3>
-            <button onClick={() => setIsEventModalOpen(true)} className="text-xs text-green-700 font-bold hover:underline">+ Create Event</button>
+            <button
+              onClick={() => setIsEventModalOpen(true)}
+              className="text-xs text-green-700 font-bold hover:underline"
+            >
+              + Create Event
+            </button>
           </div>
           <div className="grid grid-cols-1 gap-2.5">
             {events.map((evt) => (
-              <div key={evt.id} className="bg-white border border-slate-200 p-4 rounded-xl card-shadow flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div
+                key={evt.id}
+                className="bg-white border border-slate-200 p-4 rounded-xl card-shadow flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+              >
                 <div>
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="text-[10px] bg-green-100 text-green-800 border border-green-200 px-2 py-0.5 rounded font-bold uppercase">{evt.category}</span>
+                    <span className="text-[10px] bg-green-100 text-green-800 border border-green-200 px-2 py-0.5 rounded font-bold uppercase">
+                      {evt.category}
+                    </span>
                     <span className="text-xs text-slate-500">{new Date(evt.startDateTime).toLocaleString()}</span>
                   </div>
                   <h4 className="font-bold text-slate-900 text-sm">{evt.title}</h4>
                   <p className="text-xs text-slate-500 line-clamp-1">{evt.description}</p>
                 </div>
+                {evt.isOfficial && !evt.isDemo && club.calendar === "ready" && evt.startDateTime >= club.today && (
+                  <button
+                    className="secondary"
+                    onClick={async () => {
+                      const publish = !club.events.some((e) => e.id === evt.id);
+                      if (
+                        !confirm(
+                          publish
+                            ? "Publish these event details on the public calendar?"
+                            : "Remove this public listing? The member event will remain.",
+                        )
+                      )
+                        return;
+                      try {
+                        await changeListing(evt, publish);
+                        setNotice(publish ? "Event published." : "Listing removed.");
+                      } catch {
+                        setNotice("Couldn’t update this listing.");
+                      }
+                    }}
+                  >
+                    {club.events.some((e) => e.id === evt.id) ? "Unlist" : "Publish"}
+                  </button>
+                )}
                 {nightDate(evt.id) ? (
                   <span className="text-xs font-bold text-green-800">Managed under Run league night</span>
-                ) : <button onClick={() => void handleDeleteEvent(evt.id)} className="bg-rose-50 hover:bg-rose-100 text-rose-700 p-1.5 rounded-lg border border-rose-200 text-xs flex items-center gap-1 shrink-0 font-bold">
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
-                </button>}
+                ) : (
+                  <button
+                    onClick={() => void handleDeleteEvent(evt.id)}
+                    className="bg-rose-50 hover:bg-rose-100 text-rose-700 p-1.5 rounded-lg border border-rose-200 text-xs flex items-center gap-1 shrink-0 font-bold"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -222,16 +322,30 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
           <h3 className="text-base font-bold text-slate-900">Casual Round Posts Queue</h3>
           <div className="grid grid-cols-1 gap-2.5">
             {rounds.map((rnd) => (
-              <div key={rnd.id} className="bg-white border border-slate-200 p-4 rounded-xl card-shadow flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div
+                key={rnd.id}
+                className="bg-white border border-slate-200 p-4 rounded-xl card-shadow flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+              >
                 <div>
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="text-[10px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded uppercase font-bold">{rnd.status}</span>
+                    <span className="text-[10px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded uppercase font-bold">
+                      {rnd.status}
+                    </span>
                     <span className="text-xs text-slate-500">Org: {rnd.organizerName}</span>
                   </div>
-                  <h4 className="font-bold text-slate-900 text-sm">{courses.find(course => course.id === rnd.courseId)?.name || "Course to be confirmed"} ({rnd.layout})</h4>
-                  <p className="text-xs text-slate-500">Tee: {new Date(rnd.teeTime).toLocaleString()} | Players: {rnd.participantIds?.length}/{rnd.maxCapacity}</p>
+                  <h4 className="font-bold text-slate-900 text-sm">
+                    {courses.find((course) => course.id === rnd.courseId)?.name || "Course to be confirmed"} (
+                    {rnd.layout})
+                  </h4>
+                  <p className="text-xs text-slate-500">
+                    Tee: {new Date(rnd.teeTime).toLocaleString()} | Players: {rnd.participantIds?.length}/
+                    {rnd.maxCapacity}
+                  </p>
                 </div>
-                <button onClick={() => void handleDeleteRound(rnd.id)} className="bg-rose-50 hover:bg-rose-100 text-rose-700 p-1.5 rounded-lg border border-rose-200 text-xs flex items-center gap-1 shrink-0 font-bold">
+                <button
+                  onClick={() => void handleDeleteRound(rnd.id)}
+                  className="bg-rose-50 hover:bg-rose-100 text-rose-700 p-1.5 rounded-lg border border-rose-200 text-xs flex items-center gap-1 shrink-0 font-bold"
+                >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Remove Post</span>
                 </button>
@@ -275,7 +389,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {subscriptions.map((s) => (
-                <div key={s.id} className="bg-white border border-slate-200 p-3 rounded-lg text-xs font-mono text-slate-800 card-shadow">{s.email}</div>
+                <div
+                  key={s.id}
+                  className="bg-white border border-slate-200 p-3 rounded-lg text-xs font-mono text-slate-800 card-shadow"
+                >
+                  {s.email}
+                </div>
               ))}
             </div>
           )}
@@ -291,14 +410,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({ events, rounds, courses, o
           <p className="text-xs text-slate-600 leading-relaxed">
             Adds a sample event or round if its list is empty. Signed-in players will see these listings.
           </p>
-          <button onClick={() => void handleTriggerSeed()} className="bg-slate-900 hover:bg-slate-800 text-white font-bold px-4 py-2 rounded-lg text-xs shadow-xs flex items-center gap-2">
+          <button
+            onClick={() => void handleTriggerSeed()}
+            className="bg-slate-900 hover:bg-slate-800 text-white font-bold px-4 py-2 rounded-lg text-xs shadow-xs flex items-center gap-2"
+          >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Add sample listings</span>
           </button>
         </div>
       )}
 
-      <CreateEventModal courses={courses} isOpen={isEventModalOpen} onClose={() => setIsEventModalOpen(false)} onSuccess={onRefresh} />
+      <CreateEventModal
+        courses={courses}
+        isOpen={isEventModalOpen}
+        onClose={() => setIsEventModalOpen(false)}
+        onSuccess={onRefresh}
+      />
     </div>
   );
 };

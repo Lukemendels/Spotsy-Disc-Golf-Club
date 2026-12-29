@@ -1,5 +1,6 @@
+import { listRound, route, localDate, useClub, courseFor, link } from "../lib/clubhouse";
 import React, { useState } from "react";
-import { arrayRemove, arrayUnion, deleteField, doc, updateDoc } from "firebase/firestore";
+import { arrayRemove, arrayUnion, deleteField, doc, writeBatch, getDoc } from "firebase/firestore";
 import { Course, Round } from "../types";
 import { useAuth } from "../context/AuthContext";
 import { CreateRoundModal } from "../components/CreateRoundModal";
@@ -28,12 +29,28 @@ export const RoundsPage: React.FC<RoundsPageProps> = ({ rounds, courses, onRefre
   const { user, userProfile, isAdmin, signInWithGoogle, ensureUserProfile } = useAuth();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [filterCourse, setFilterCourse] = useState<string>("All");
-  const [filterBeginner, setFilterBeginner] = useState<boolean>(false);
+  const [filterBeginner, setFilterBeginner] = useState(route()[1] === "beginner");
+  const { listings, roundsReady } = useClub();
+  async function updateRound(round: Round, patch: Record<string, any>, spots: number) {
+    const ref = doc(db, "openRounds", round.id);
+    const batch = writeBatch(db);
+    batch.update(doc(db, "rounds", round.id), patch);
+    if ((await getDoc(ref)).exists()) {
+      if (spots < 0) batch.delete(ref);
+      else listRound(batch, round.id, round, spots);
+    }
+    await batch.commit();
+  }
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
   const currentUserId = user?.uid || "";
 
   const filteredRounds = rounds.filter((r) => {
+    if (
+      (!["open", "full"].includes(r.status) || Date.parse(r.teeTime) < Date.now()) &&
+      !r.participantIds.includes(currentUserId)
+    )
+      return false;
     if (filterCourse !== "All" && r.courseId !== filterCourse) return false;
     if (filterBeginner && !r.isBeginnerFriendly) return false;
     return true;
@@ -62,17 +79,19 @@ export const RoundsPage: React.FC<RoundsPageProps> = ({ rounds, courses, onRefre
 
     setActionLoadingId(round.id);
     try {
-      const activeProfile =
-        userProfile?.uid === activeUser.uid ? userProfile : await ensureUserProfile(activeUser);
+      const activeProfile = userProfile?.uid === activeUser.uid ? userProfile : await ensureUserProfile(activeUser);
       const displayName = activeProfile.displayName.trim().slice(0, 100);
-      const roundRef = doc(db, "rounds", round.id);
       const isFullNow = (round.participantIds?.length || 0) + 1 >= round.maxCapacity;
 
-      await updateDoc(roundRef, {
-        participantIds: arrayUnion(activeUser.uid),
-        [`participantNames.${activeUser.uid}`]: displayName,
-        status: isFullNow ? "full" : "open",
-      });
+      await updateRound(
+        round,
+        {
+          participantIds: arrayUnion(activeUser.uid),
+          [`participantNames.${activeUser.uid}`]: displayName,
+          status: isFullNow ? "full" : "open",
+        },
+        round.maxCapacity - round.participantIds.length - 1,
+      );
 
       if (onRefresh) onRefresh();
     } catch (err) {
@@ -83,17 +102,24 @@ export const RoundsPage: React.FC<RoundsPageProps> = ({ rounds, courses, onRefre
   };
 
   const handleLeaveRound = async (round: Round) => {
-    if (!currentUserId || !round.participantIds?.includes(currentUserId) || !["open", "full"].includes(round.status)) {
+    if (
+      !currentUserId ||
+      !round.participantIds?.includes(currentUserId) ||
+      !["open", "full"].includes(round.status)
+    ) {
       return;
     }
     setActionLoadingId(round.id);
     try {
-      const roundRef = doc(db, "rounds", round.id);
-      await updateDoc(roundRef, {
-        participantIds: arrayRemove(currentUserId),
-        [`participantNames.${currentUserId}`]: deleteField(),
-        status: "open",
-      });
+      await updateRound(
+        round,
+        {
+          participantIds: arrayRemove(currentUserId),
+          [`participantNames.${currentUserId}`]: deleteField(),
+          status: "open",
+        },
+        round.maxCapacity - round.participantIds.length + 1,
+      );
       if (onRefresh) onRefresh();
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `rounds/${round.id}`);
@@ -105,8 +131,12 @@ export const RoundsPage: React.FC<RoundsPageProps> = ({ rounds, courses, onRefre
   const handleUpdateStatus = async (roundId: string, newStatus: "open" | "completed" | "cancelled") => {
     setActionLoadingId(roundId);
     try {
-      const roundRef = doc(db, "rounds", roundId);
-      await updateDoc(roundRef, { status: newStatus });
+      const round = rounds.find((r) => r.id === roundId)!;
+      await updateRound(
+        round,
+        { status: newStatus },
+        newStatus === "open" ? round.maxCapacity - round.participantIds.length : -1,
+      );
       if (onRefresh) onRefresh();
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `rounds/${roundId}`);
@@ -115,6 +145,39 @@ export const RoundsPage: React.FC<RoundsPageProps> = ({ rounds, courses, onRefre
     }
   };
 
+  if (!user) {
+    const open = listings.filter((l) => !filterBeginner || l.isBeginnerFriendly);
+    return (
+      <section className="panel space-y-4">
+        <h1 className="title">Find a casual round</h1>
+        <label className="flex gap-2">
+          <input type="checkbox" checked={filterBeginner} onChange={(e) => setFilterBeginner(e.target.checked)} />
+          Beginner friendly only
+        </label>
+        {open.map((r) => (
+          <div key={r.id} className="border-t border-slate-200 pt-4">
+            <a className="font-bold text-emerald-800" href={link("courses", r.courseId)}>
+              {courseFor(r.courseId)?.name}
+            </a>
+            <p>
+              {localDate(r.teeTime)} · {r.spots} open {r.isBeginnerFriendly ? "· Beginners welcome" : ""}
+            </p>
+          </div>
+        ))}
+        {!open.length && (
+          <p>
+            {roundsReady ? "No matching public rounds yet." : "Checking public rounds…"}{" "}
+            <a className="textlink" href={link("community")}>
+              See community posts
+            </a>
+          </p>
+        )}
+        <button className="primary" onClick={() => void signInWithGoogle()}>
+          Sign in to join or post a round
+        </button>
+      </section>
+    );
+  }
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-6 rounded-2xl text-white shadow-xl">
@@ -148,14 +211,20 @@ export const RoundsPage: React.FC<RoundsPageProps> = ({ rounds, courses, onRefre
               className="bg-slate-50 border border-slate-300 text-slate-800 rounded-lg px-2.5 py-1 text-xs focus:outline-none"
             >
               <option value="All">All Courses</option>
-              {courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {courses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
             </select>
           </div>
 
           <button
             onClick={() => setFilterBeginner(!filterBeginner)}
             className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border transition ${
-              filterBeginner ? "bg-green-100 text-green-800 border-green-300" : "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200"
+              filterBeginner
+                ? "bg-green-100 text-green-800 border-green-300"
+                : "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200"
             }`}
           >
             <Sparkles className="w-3.5 h-3.5 text-green-600" />
@@ -172,9 +241,14 @@ export const RoundsPage: React.FC<RoundsPageProps> = ({ rounds, courses, onRefre
         {sortedRounds.length === 0 ? (
           <div className="bg-white border border-slate-200 p-10 rounded-xl text-center space-y-2 card-shadow">
             <Users className="w-10 h-10 text-slate-400 mx-auto" />
-            <h3 className="text-sm font-bold text-slate-800">{user ? "No rounds found" : "Sign in to see open rounds"}</h3>
+            <h3 className="text-sm font-bold text-slate-800">
+              {user ? "No rounds found" : "Sign in to see open rounds"}
+            </h3>
             <p className="text-xs text-slate-500 max-w-md mx-auto">Post a tee time to invite other players.</p>
-            <button onClick={() => setIsModalOpen(true)} className="bg-green-600 hover:bg-green-500 text-white font-bold px-4 py-2 rounded-lg text-xs inline-flex items-center gap-1 mt-2">
+            <button
+              onClick={() => setIsModalOpen(true)}
+              className="bg-green-600 hover:bg-green-500 text-white font-bold px-4 py-2 rounded-lg text-xs inline-flex items-center gap-1 mt-2"
+            >
               <Plus className="w-4 h-4" /> Post a Round
             </button>
           </div>
@@ -190,11 +264,16 @@ export const RoundsPage: React.FC<RoundsPageProps> = ({ rounds, courses, onRefre
             const teeTimeDate = new Date(round.teeTime);
 
             return (
-              <div key={round.id} className="bg-white border border-slate-200 rounded-xl p-5 card-shadow space-y-3 hover:border-slate-300 transition border-l-4 border-l-green-500">
+              <div
+                key={round.id}
+                className="bg-white border border-slate-200 rounded-xl p-5 card-shadow space-y-3 hover:border-slate-300 transition border-l-4 border-l-green-500"
+              >
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
                   <div>
                     <div className="flex items-center gap-2 mb-1">
-                      <span className="text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700 px-2 py-0.5 rounded">{round.status}</span>
+                      <span className="text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
+                        {round.status}
+                      </span>
                       {round.isBeginnerFriendly && (
                         <span className="text-[10px] font-bold uppercase tracking-wider bg-green-100 text-green-800 px-2 py-0.5 rounded flex items-center gap-1">
                           <Sparkles className="w-3 h-3" /> Beginner Friendly
@@ -213,15 +292,28 @@ export const RoundsPage: React.FC<RoundsPageProps> = ({ rounds, courses, onRefre
                     <div className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-1.5 text-right">
                       <p className="text-xs font-bold text-green-700 flex items-center gap-1 justify-end">
                         <Clock className="w-3.5 h-3.5" />
-                        {teeTimeDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        {teeTimeDate.toLocaleTimeString([], {
+                          timeZone: "America/New_York",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
                       </p>
                       <p className="text-[10px] text-slate-500">
-                        {teeTimeDate.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
+                        {teeTimeDate.toLocaleDateString([], {
+                          timeZone: "America/New_York",
+                          weekday: "short",
+                          month: "short",
+                          day: "numeric",
+                        })}
                       </p>
                     </div>
 
-                    <div className={`px-3 py-1.5 rounded-xl border text-center ${isFull ? "bg-rose-50 border-rose-200 text-rose-700" : "bg-green-50 border-green-200 text-green-800"}`}>
-                      <p className="text-xs font-extrabold">{currentCount} / {round.maxCapacity}</p>
+                    <div
+                      className={`px-3 py-1.5 rounded-xl border text-center ${isFull ? "bg-rose-50 border-rose-200 text-rose-700" : "bg-green-50 border-green-200 text-green-800"}`}
+                    >
+                      <p className="text-xs font-extrabold">
+                        {currentCount} / {round.maxCapacity}
+                      </p>
                       <p className="text-[9px] uppercase font-bold">{isFull ? "Full Card" : `${spotsLeft} Open`}</p>
                     </div>
                   </div>
@@ -244,12 +336,15 @@ export const RoundsPage: React.FC<RoundsPageProps> = ({ rounds, courses, onRefre
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <span className="text-xs font-semibold text-slate-500">Card Players:</span>
                   {round.participantIds?.map((id) => {
-                    const name = round.participantNames?.[id] || (id === currentUserId ? userProfile?.displayName : "Player");
+                    const name =
+                      round.participantNames?.[id] || (id === currentUserId ? userProfile?.displayName : "Player");
                     return (
                       <span
                         key={id}
                         className={`text-xs px-2.5 py-0.5 rounded-lg font-medium border flex items-center gap-1 ${
-                          id === currentUserId ? "bg-green-100 text-green-800 border-green-300 font-bold" : "bg-slate-100 text-slate-700 border-slate-200"
+                          id === currentUserId
+                            ? "bg-green-100 text-green-800 border-green-300 font-bold"
+                            : "bg-slate-100 text-slate-700 border-slate-200"
                         }`}
                       >
                         <UserCheck className="w-3 h-3 text-green-600" />
@@ -273,7 +368,9 @@ export const RoundsPage: React.FC<RoundsPageProps> = ({ rounds, courses, onRefre
                           className="bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold px-3.5 py-1.5 rounded-lg text-xs border border-rose-200 flex items-center gap-1.5 transition"
                         >
                           <UserMinus className="w-3.5 h-3.5" />
-                          <span>{["open", "full"].includes(round.status) ? "Leave Card" : "Closed card — read only"}</span>
+                          <span>
+                            {["open", "full"].includes(round.status) ? "Leave Card" : "Closed card — read only"}
+                          </span>
                         </button>
                       )
                     ) : (
@@ -319,7 +416,12 @@ export const RoundsPage: React.FC<RoundsPageProps> = ({ rounds, courses, onRefre
         )}
       </div>
 
-      <CreateRoundModal courses={courses} isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} onSuccess={onRefresh} />
+      <CreateRoundModal
+        courses={courses}
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        onSuccess={onRefresh}
+      />
     </div>
   );
 };

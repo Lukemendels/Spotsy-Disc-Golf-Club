@@ -1,5 +1,7 @@
 # Spotsy Disc Golf Club
 
+[Clubhouse guide for players and organizers](docs/clubhouse.md)
+
 A React + Vite + TypeScript community platform for the Spotsylvania Disc Golf Club, deployed to GitHub Pages at **https://lukemendels.github.io/Spotsy-Disc-Golf-Club/**.
 
 ## Architecture

@@ -8,6 +8,7 @@ import {
   nightDate,
   nightId,
   shotgunStart,
+  virginiaStart,
 } from '../src/lib/leagueDates.ts';
 import { checkInFormValues, initialState, reconcile } from '../src/lib/memberDemo.ts';
 
@@ -53,4 +54,10 @@ test('prior tags, payments requested and attendance never qualify a player for a
   s.attendance.push({ ...s.attendance[0], id: 'two', eventId: second, spotsyTag: 2 });
   assert.equal(checkInFormValues(s, memberId, second).tag, '2');
   assert.equal(reconcile(s, rows, { 0: memberId }, second).ready, true);
+});
+
+test('event and casual tee times stay in Virginia across clock changes', () => {
+  assert.equal(virginiaStart('2027-01-09', '10:00'), '2027-01-09T15:00:00.000Z');
+  assert.equal(virginiaStart('2027-07-09', '10:00'), '2027-07-09T14:00:00.000Z');
+  assert.throws(() => virginiaStart('2027-03-14', '02:15'));
 });

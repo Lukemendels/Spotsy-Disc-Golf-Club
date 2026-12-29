@@ -1,268 +1,267 @@
-import { useAuth } from "../context/AuthContext";
-import React from "react";
-import { Event, Round, Course } from "../types";
-import {
-  Sparkles,
-  Calendar,
-  Users,
-  MapPin,
-  ArrowRight,
-  ShieldCheck,
-  Disc,
-  Clock,
-  Plus
-} from "lucide-react";
+import React, { useState, useEffect } from 'react';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import { ArrowRight, MapPin } from 'lucide-react';
+import { useClub, courseFor, link, localDate } from '../lib/clubhouse';
+import { INITIAL_COURSES } from '../data/seedData';
+import { useCoursePhotos } from '../lib/coursePhotos';
+import { useAuth } from '../context/AuthContext';
+import { EventCard } from './EventsPage';
+import { Post, FeedStatus } from './CommunityFeedPage';
 
-interface HomePageProps {
-  events: Event[];
-  rounds: Round[];
-  courses: Course[];
-  onNavigate: (tab: string) => void;
-  onJoinRound: (roundId: string) => void;
-}
-
-export const HomePage: React.FC<HomePageProps> = ({
-  events,
-  rounds,
-  courses,
-  onNavigate,
-  onJoinRound,
-}) => {
-  const { user, isAdmin } = useAuth();
-  // Get upcoming events
-  const nextEvents = [...events]
-    .filter((e) => new Date(e.startDateTime).getTime() > Date.now() - 86400000)
-    .sort((a, b) => new Date(a.startDateTime).getTime() - new Date(b.startDateTime).getTime())
-    .slice(0, 3);
-
-  // Get open casual rounds
-  const openRounds = [...rounds]
-    .filter((r) => r.status === "open")
-    .sort((a, b) => new Date(a.teeTime).getTime() - new Date(b.teeTime).getTime())
-    .slice(0, 3);
-
+export function HomePage() {
+  const { events, tonight, posts, info, announcement, calendar, listings } = useClub();
+  const { isAdmin, user } = useAuth();
+  const [phase, setPhase] = useState('');
+  useEffect(() => {
+    setPhase('');
+    if (tonight && user)
+      return onSnapshot(
+        doc(db, 'leagueState', tonight.id),
+        (s) => {
+          const state = s.data();
+          setPhase(
+            state?.hasResults
+              ? 'results'
+              : state?.published
+                ? 'cards'
+                : state?.locked
+                  ? 'closed'
+                  : state
+                    ? 'open'
+                    : '',
+          );
+        },
+        () => setPhase(''),
+      );
+  }, [user?.uid, tonight?.id]);
+  const { photos } = useCoursePhotos(INITIAL_COURSES);
+  const featured = tonight || events.find((e) => e.category !== 'Closure');
+  const course = featured ? courseFor(featured.courseId) : undefined;
+  const cover = course ? photos[course.id] : Object.values(photos)[0];
+  const courses = [...INITIAL_COURSES].sort((a, b) => Number(!!photos[b.id]) - Number(!!photos[a.id]));
+  const alerts = events.filter((e) => e.category === 'Closure');
+  const next = events.filter((e) => e.category !== 'Closure').slice(0, 4);
   return (
-    <div className="space-y-6">
-      {/* High Density Hero Banner */}
-      <section className="bg-slate-900 rounded-2xl p-6 sm:p-8 text-white relative overflow-hidden shadow-xl border border-slate-800">
-        <div className="relative z-10 max-w-2xl space-y-3">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-green-500/20 text-green-400 text-xs font-bold uppercase tracking-wider">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Spotsylvania Disc Golf Community</span>
-          </div>
-
-          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-            Spotsy Disc Golf Club
+    <>
+      <section className="relative isolate overflow-hidden rounded-3xl bg-[#103f34] text-white px-6 py-8 sm:px-10 sm:py-11">
+        {cover ? (
+          <>
+            <img
+              className="absolute right-0 top-0 h-full w-full lg:w-3/5 object-cover -z-20"
+              src={'data:image/jpeg;base64,' + cover.jpeg}
+              alt={cover.description || ''}
+            />
+            <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#103f34] via-[#103f34]/95 to-black/60 lg:to-black/35" />
+            {cover.credit && <small className="absolute right-4 bottom-2">Photo by {cover.credit}</small>}
+          </>
+        ) : (
+          <Fairway />
+        )}
+        <div className="max-w-xl">
+          <h1 className="eyebrow !text-[#b8edac]">Spotsy Disc Golf Club</h1>
+          <h2 className="my-3 text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-[1.04]">
+            {tonight
+              ? (phase === 'results'
+                  ? 'Scores are in at '
+                  : phase === 'cards'
+                    ? 'Cards are ready at '
+                    : 'Thursday league at ') + course?.name
+              : 'Find your next round.'}
           </h2>
-
-          <p className="text-slate-300 text-xs sm:text-sm leading-relaxed max-w-xl">
-            Check in for Thursday league, find a round or explore the courses around Fredericksburg.
+          <p className="max-w-md text-white/90 text-base leading-relaxed">
+            {tonight
+              ? phase === 'results'
+                ? 'Check your score and confirm your bag tags at the table.'
+                : phase === 'cards'
+                  ? 'Find your starting hole and the players on your card.'
+                  : phase === 'closed'
+                    ? 'Check-in is closed. Groups will appear here when the organizer finalizes cards.'
+                    : tonight.description
+              : 'Local rounds, club news and courses around Fredericksburg. No Facebook account needed.'}
           </p>
-
-          <div className="flex flex-wrap gap-3 pt-2">
-            <button
-              onClick={() => onNavigate(isAdmin ? "clubOps" : "member")}
-              className="px-6 py-2.5 bg-green-500 hover:bg-green-400 text-white rounded-full font-bold text-xs sm:text-sm transition-all shadow-lg shadow-green-500/20"
+          <div className="flex flex-wrap gap-2 mt-6">
+            <a
+              className="primary !bg-[#caf58e] !text-emerald-950"
+              href={tonight ? link('member') : link('play')}
             >
-              {isAdmin ? "Run league night" : "League check-in"}
-            </button>
-            <button
-              onClick={() => onNavigate("beginner")}
-              className="px-6 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-full font-bold text-xs sm:text-sm backdrop-blur-sm transition"
-            >
-              New Player Guide
-            </button>
+              {tonight
+                ? phase === 'results'
+                  ? 'See my score'
+                  : phase === 'cards'
+                    ? 'See my card'
+                    : phase === 'open'
+                      ? 'Check in'
+                      : 'My league night'
+                : 'See what’s on'}{' '}
+              <ArrowRight className="size-4" />
+            </a>
+            <a className="primary !bg-white/10 border border-white/30" href={link('club')}>
+              I’m new here
+            </a>
+            {isAdmin && (
+              <a className="primary !bg-white !text-emerald-950" href={link('admin', 'league')}>
+                Run league night
+              </a>
+            )}
           </div>
         </div>
-
-        {/* Ambient green accent glow */}
-        <div className="absolute -right-12 -bottom-12 w-64 h-64 bg-green-500/15 rounded-full blur-3xl pointer-events-none"></div>
       </section>
-
-      {/* Two-Column Grid: Upcoming Events & Casual Rounds Board */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Upcoming Events Column */}
-        <div className="flex flex-col space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-green-600" />
-              <span>Upcoming Events</span>
-            </h3>
-            <button
-              onClick={() => onNavigate("events")}
-              className="text-xs text-green-600 font-semibold hover:underline flex items-center gap-1"
-            >
-              <span>View Calendar</span>
-              <ArrowRight className="w-3 h-3" />
-            </button>
+      {announcement && (
+        <section className="panel !bg-[#fff5d8]">
+          <h2 className="eyebrow !text-amber-900">Club announcement</h2>
+          <p className="mt-1 whitespace-pre-line font-medium">{announcement}</p>
+          {info.source && posts.some((p) => p.id === info.source) && (
+            <a className="textlink" href={link('community', info.source)}>
+              Read the post →
+            </a>
+          )}
+        </section>
+      )}
+      {alerts.map((e) => (
+        <a key={e.id} href={link('play', e.id)} className="panel block !bg-amber-50">
+          <b>Course alert · {courseFor(e.courseId)?.name}</b> · {localDate(e.startDateTime)}
+          <p>{e.title} →</p>
+        </a>
+      ))}
+      <div className="grid gap-5 lg:grid-cols-[1.1fr_1fr] items-start">
+        <section className={'panel ' + (!next.length ? 'order-last lg:order-first' : '')}>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h2 className="title">Coming up</h2>
+            <a className="textlink text-sm" href="#/play">
+              Calendar →
+            </a>
           </div>
-
-          <div className="space-y-3">
-            {!nextEvents.length && <p className="p-4 text-sm text-slate-600">{user ? "No upcoming events." : "Sign in to see the club calendar."}</p>}
-            {nextEvents.map((evt) => {
-              const dt = new Date(evt.startDateTime);
-              const monthStr = dt.toLocaleDateString([], { month: "short" });
-              const dayStr = dt.getDate();
-
-              let badgeStyle = "bg-blue-50 text-blue-600";
-              let catBadge = "bg-blue-100 text-blue-700";
-
-              if (evt.category === "Tournament") {
-                badgeStyle = "bg-amber-50 text-amber-600";
-                catBadge = "bg-amber-100 text-amber-800";
-              } else if (evt.category === "Workday") {
-                badgeStyle = "bg-orange-50 text-orange-600";
-                catBadge = "bg-orange-100 text-orange-700";
-              } else if (evt.category === "Beginner") {
-                badgeStyle = "bg-green-50 text-green-600";
-                catBadge = "bg-green-100 text-green-700";
-              } else if (evt.category === "Closure") {
-                badgeStyle = "bg-rose-50 text-rose-600";
-                catBadge = "bg-rose-100 text-rose-700";
-              }
-
-              return (
-                <div
-                  key={evt.id}
-                  className="bg-white p-4 rounded-xl border border-slate-200 card-shadow flex gap-4 items-start hover:border-slate-300 transition"
-                >
-                  <div className={`w-12 h-12 ${badgeStyle} rounded-lg flex flex-col items-center justify-center shrink-0`}>
-                    <span className="text-[10px] font-bold uppercase leading-none">{monthStr}</span>
-                    <span className="text-lg font-extrabold leading-none mt-0.5">{dayStr}</span>
-                  </div>
-
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="text-sm font-bold text-slate-800 truncate">{evt.title}</h4>
-                      <span className={`px-2 py-0.5 ${catBadge} rounded text-[10px] font-bold uppercase shrink-0`}>
-                        {evt.category}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 mt-1 line-clamp-1">{evt.description}</p>
-                    <p className="text-[11px] text-slate-400 mt-1.5 flex items-center gap-1">
-                      <Clock className="w-3 h-3 text-slate-400" />
-                      {dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
+          {next.map((e) => (
+            <EventCard key={e.id} event={e} compact />
+          ))}
+          {!next.length && (
+            <p className="text-slate-600 pb-5">
+              {calendar === 'ready'
+                ? 'No upcoming dates posted yet. Check the latest group updates.'
+                : calendar === 'failed'
+                  ? 'Calendar unavailable. See the latest group updates.'
+                  : 'Checking the calendar…'}
+            </p>
+          )}
+          <a className="block rounded-xl p-4 bg-[#edf4e6] text-emerald-950" href={link('rounds')}>
+            <b>Looking for company? →</b>
+            <p className="text-sm mt-1">
+              {listings.length
+                ? courseFor(listings[0].courseId)?.name + ' · ' + localDate(listings[0].teeTime)
+                : 'Find a casual round or invite others to play.'}
+            </p>
+          </a>
+        </section>
+        <section className="panel">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <h2 className="title">Around the club</h2>
+            <a className="textlink text-sm" href="#/community">
+              All posts →
+            </a>
           </div>
-        </div>
-
-        {/* Casual Rounds Board Column */}
-        <div className="flex flex-col space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
-              <Users className="w-4 h-4 text-green-600" />
-              <span>Casual Rounds Board</span>
-            </h3>
-            <button
-              onClick={() => onNavigate("rounds")}
-              className="text-xs bg-slate-900 text-white px-3 py-1 rounded-md font-semibold hover:bg-slate-800 flex items-center gap-1 transition"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Create Round</span>
-            </button>
-          </div>
-
-          <div className="space-y-3">
-            {!openRounds.length && <p className="p-4 text-sm text-slate-600">{user ? "No open rounds yet." : "Sign in to see who’s playing."}</p>}
-            {openRounds.map((rnd, idx) => {
-              const course = courses.find((c) => c.id === rnd.courseId);
-              const spotsLeft = rnd.maxCapacity - (rnd.participantIds?.length || 0);
-              const isBeginner = rnd.isBeginnerFriendly;
-
-              return (
-                <div
-                  key={rnd.id}
-                  className={`bg-white p-4 rounded-xl border border-slate-200 card-shadow transition hover:border-slate-300 ${
-                    isBeginner || idx === 0 ? "border-l-4 border-l-green-500" : ""
-                  }`}
-                >
-                  <div className="flex justify-between items-start mb-2">
-                    <div>
-                      <h4 className="text-sm font-bold text-slate-800">
-                        {course?.name || "Spotsylvania Course"}
-                      </h4>
-                      <p className="text-xs text-slate-500">Layout: {rnd.layout}</p>
-                    </div>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                        isBeginner
-                          ? "bg-green-100 text-green-700"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {spotsLeft > 0 ? `${spotsLeft} Spots Left` : "Card Full"}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-3 mb-3 text-[11px] text-slate-500">
-                    <span className="flex items-center gap-1 font-medium text-slate-700">
-                      🕒 {new Date(rnd.teeTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                    </span>
-                    <span>⚡ {rnd.pace}</span>
-                    {isBeginner && <span className="text-green-600 font-bold">• Beginner Friendly</span>}
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-full bg-green-500 text-[9px] text-white font-bold flex items-center justify-center">
-                        {rnd.organizerName.charAt(0).toUpperCase()}
-                      </div>
-                      <span className="text-xs text-slate-600 font-medium">Org: {rnd.organizerName}</span>
-                    </div>
-
-                    <button
-                      onClick={() => onJoinRound(rnd.id)}
-                      className="text-xs font-bold text-green-600 border border-green-200 px-4 py-1 rounded-lg hover:bg-green-50 transition-colors"
-                    >
-                      Join Round
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+          <FeedStatus />
+          {posts
+            .filter((p) => p.text.trim() && (!announcement || p.id !== info.source))
+            .slice(0, 3)
+            .map((post) => (
+              <Post key={post.id} post={post} compact />
+            ))}
+        </section>
       </div>
-
-      {/* Quick Course Status Bar Grid */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 card-shadow">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-green-600" />
-            <span>Spotsylvania Course Directory</span>
-          </h3>
-          <button
-            onClick={() => onNavigate("courses")}
-            className="text-xs text-green-600 font-semibold hover:underline"
-          >
-            Explore All Courses →
-          </button>
+      <section className="py-2">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="title">Local courses</h2>
+          <a className="textlink text-sm" href="#/courses">
+            All {courses.length} courses →
+          </a>
         </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-          {courses.map((c) => (
-            <div
+        <div className="grid sm:grid-cols-3 gap-3">
+          {courses.slice(0, 3).map((c) => (
+            <a
               key={c.id}
-              onClick={() => onNavigate("courses")}
-              className="bg-slate-50 p-3 rounded-xl border border-slate-200/80 hover:border-green-400 cursor-pointer transition"
+              className="overflow-hidden rounded-2xl bg-white border border-black/10"
+              href={link('courses', c.id)}
             >
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-900 text-xs truncate">{c.name}</span>
-                <span className="text-[10px] font-semibold text-slate-500">{c.holes} Holes</span>
+              {photos[c.id] && (
+                <figure>
+                  <img
+                    className="aspect-video w-full"
+                    src={'data:image/jpeg;base64,' + photos[c.id].jpeg}
+                    alt={photos[c.id].description || c.name}
+                  />
+                  {photos[c.id].credit && (
+                    <figcaption className="px-4 pt-2 text-xs">Photo by {photos[c.id].credit}</figcaption>
+                  )}
+                </figure>
+              )}
+              <div className="p-4">
+                <b className="flex gap-2 items-center">
+                  <MapPin className="size-4 text-emerald-700" />
+                  {c.name} →
+                </b>
+                <p className="text-sm mt-1 text-slate-600">{c.accessFees}</p>
               </div>
-              <p className="text-[11px] text-slate-500 mt-1">{c.accessFees}</p>
-              <div className="mt-2 text-[10px] text-green-600 font-semibold bg-green-50 px-2 py-0.5 rounded inline-block">
-                Course details →
-              </div>
-            </div>
+            </a>
           ))}
         </div>
-      </div>
-    </div>
+      </section>
+      <section className="panel flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="title">Join Spotsy</h2>
+          <p className="mt-1">
+            Support local courses, get a bag tag and play Wilderness Ridge with your club tag.
+          </p>
+        </div>
+        <a className="secondary" href="#/join">
+          Membership details →
+        </a>
+      </section>
+    </>
   );
-};
+}
 
+function Fairway() {
+  return (
+    <svg
+      viewBox="0 0 480 320"
+      aria-hidden="true"
+      className="absolute right-0 bottom-0 h-full -z-10 opacity-15 lg:opacity-100 [mask-image:linear-gradient(to_right,transparent,black_25%)]"
+    >
+      <defs>
+        <linearGradient id="sky">
+          <stop stopColor="#103f34" />
+          <stop offset="1" stopColor="#457762" />
+        </linearGradient>
+        <path id="pine" d="M0 0l-15 43h6l-15 28h10l-20 36h30v20h8v-20h30L14 71h10L9 43h6Z" />
+      </defs>
+      <path fill="url(#sky)" d="M0 0h480v320H0z" />
+      <circle fill="#e5edaa" cx="320" cy="125" r="76" />
+      <path fill="#6e9968" d="M0 250Q150 110 290 165T480 130V320H0Z" />
+      <path fill="#31674b" d="M0 200Q130 134 254 200T480 170V320H0Z" />
+      {[110, 165, 200, 222, 400, 430, 460].map((x, i) => (
+        <use
+          key={x}
+          href="#pine"
+          fill="#123f33"
+          transform={
+            'translate(' +
+            x +
+            ' ' +
+            (i > 4 ? 10 : 76 + i * 12) +
+            ') scale(' +
+            (i > 4 ? 2 : 1.3 - i * 0.12) +
+            ')'
+          }
+        />
+      ))}
+      <path fill="#194e37" d="M0 196Q240 280 480 188V320H0Z" />
+      <path fill="#8bb76b" d="M200 228Q340 210 420 320H18Q170 295 260 255Q300 232 200 228" />
+      <g stroke="#123728" strokeWidth="5" fill="none">
+        <path d="M335 280V114M296 200l10 25h58l10-25zM304 148l19 52m43-52-19 52m-26-52 9 52m19-52-9 52" />
+        <path fill="#f3c667" d="M297 132h76v17h-76z" />
+      </g>
+      <path fill="#f3c667" d="M333 118V86l-39 14Z" />
+    </svg>
+  );
+}

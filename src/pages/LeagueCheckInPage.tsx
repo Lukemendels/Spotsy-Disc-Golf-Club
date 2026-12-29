@@ -11,16 +11,23 @@ export function PlayerNight({ link = 'thursday' }: { link?: string }) {
   const { user } = useAuth();
   const today = useClubDay();
   const date = checkInDay(link, today);
+  const [checked, setChecked] = useState(false);
   const [venue, setVenue] = useState<{ date: string; name: string }>();
   useEffect(() => {
-    if (!user || !date || date < today) return;
+    if (!date || date < today) return;
+    setChecked(false);
     return onSnapshot(
-      doc(db, 'events', nightId(date)),
+      doc(db, user ? 'events' : 'calendar', nightId(date)),
+      { includeMetadataChanges: true },
       (snap) => {
         const course = INITIAL_COURSES.find((c) => c.id === snap.data()?.courseId);
+        setChecked(!snap.metadata.fromCache);
         setVenue(course ? { date, name: course.name } : undefined);
       },
-      () => setVenue(undefined),
+      () => {
+        setVenue(undefined);
+        setChecked(true);
+      },
     );
   }, [user, date, today]);
   if (!date || date < today)
@@ -41,8 +48,17 @@ export function PlayerNight({ link = 'thursday' }: { link?: string }) {
     <div className="space-y-3">
       <p className="rounded-xl bg-green-100 px-4 py-3 font-bold text-green-950">
         {nightLabel(date)}
-        {user && venue?.date === date && <span className="block text-sm">{venue.name}</span>}
+        {venue?.date === date && <span className="block text-sm">{venue.name}</span>}
       </p>
+      {checked && venue?.date !== date && (
+        <p className="rounded-xl bg-amber-50 p-4">
+          No course confirmed here for this date.{' '}
+          <a className="textlink" href={import.meta.env.BASE_URL + '#/play'}>
+            Check the club calendar
+          </a>{' '}
+          before heading out.
+        </p>
+      )}
       <MemberLeagueDemo key={date + user?.uid} eventId={nightId(date)} />
     </div>
   );

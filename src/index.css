@@ -13,3 +13,20 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+@layer components {
+  .panel { @apply min-w-0 rounded-2xl border border-black/10 bg-white p-5 sm:p-6; }
+  .title { @apply text-xl sm:text-2xl tracking-tight font-extrabold text-[#133e33]; }
+  .eyebrow { @apply text-[11px] uppercase font-extrabold tracking-[.14em] text-emerald-800; }
+  .primary, .secondary { @apply inline-flex justify-center items-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition disabled:opacity-50; }
+  .primary { @apply bg-[#115744] hover:bg-[#093d30] text-white; }
+  .secondary { @apply bg-white border border-slate-200 hover:bg-emerald-50 text-emerald-900; }
+  .textlink { @apply font-bold text-emerald-800 hover:underline underline-offset-4; }
+  .entry { @apply w-full block mt-1 rounded-lg border border-slate-300 bg-white p-3 text-base font-normal; }
+}
+@layer base {
+  button, summary {cursor:pointer}
+  button:disabled {cursor:default}
+  :focus-visible {outline:3px solid #0c997c; outline-offset:3px}
+  h1,h2,h3,h4,p,a {overflow-wrap:anywhere}
+}

@@ -62,3 +62,19 @@ export function shotgunStart(day: string) {
   );
   return new Date(at22.getTime() + (18 - hour) * 3600000).toISOString();
 }
+
+// A visiting organizer may be using a phone set to a different time zone.
+export function virginiaStart(day: string, time: string) {
+  const clock = new Intl.DateTimeFormat('en-GB', {
+    timeZone: eastern,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  for (const offset of ['-04:00', '-05:00']) {
+    const instant = new Date(day + 'T' + time + ':00' + offset);
+    if (Number.isFinite(+instant) && clubDay(instant) === day && clock.format(instant) === time)
+      return instant.toISOString();
+  }
+  throw new Error('Choose a valid local date and time.');
+}

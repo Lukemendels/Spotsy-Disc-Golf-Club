@@ -809,7 +809,7 @@ const Callout: React.FC<{ cards: StoredCard[]; copied: boolean; copyCallout: () 
           6:00 PM · Starting holes
         </div>
         <p className="mt-1 text-sm text-green-800">
-          Read each group’s starting hole aloud. Players will see that cards are ready.
+          Read each group’s starting hole aloud. Signed-in players can also see their starting hole and group.
         </p>
       </div>
       <button

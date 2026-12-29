@@ -27,8 +27,18 @@ const sample = () => parseResultRows(SAMPLE_ROWS.slice(0, 4));
 test('staff form uses the selected stable ID and a fresh guest starts empty', () => {
   let s = checkIn(initialState(), 'sample-alex-a', { ...fields, division: 'MA4', spotsyTag: 1 });
   s = checkIn(s, 'sample-alex-b', { ...fields, spotsyTag: 2, staffordTag: 101 });
-  assert.deepEqual(checkInFormValues(s, 'sample-alex-b'), { division: 'MA3', tag: '2', stafford: '101', ace: true });
-  assert.deepEqual(checkInFormValues(s, 'sample-alex-a'), { division: 'MA4', tag: '1', stafford: '', ace: true });
+  assert.deepEqual(checkInFormValues(s, 'sample-alex-b'), {
+    division: 'MA3',
+    tag: '2',
+    stafford: '101',
+    ace: true,
+  });
+  assert.deepEqual(checkInFormValues(s, 'sample-alex-a'), {
+    division: 'MA4',
+    tag: '1',
+    stafford: '',
+    ace: true,
+  });
   assert.deepEqual(checkInFormValues(s, 'new-guest'), { division: 'MA4', tag: '', stafford: '', ace: false });
 });
 
@@ -44,7 +54,10 @@ test('payment edits and repeated check-in preserve raw imports; roster changes r
   };
   assert.deepEqual(s.results, imported.results);
   assert.deepEqual(s.imports, imported.imports);
-  assert.equal(s.payments.every((p) => p.aceConfirmed), true);
+  assert.equal(
+    s.payments.every((p) => p.aceConfirmed),
+    true,
+  );
   assert.equal(s.resultsReviewRequired, false);
 
   s = checkIn(s, 'sample-alex-a', fields);
@@ -53,7 +66,10 @@ test('payment edits and repeated check-in preserve raw imports; roster changes r
   assert.deepEqual(s.imports, imported.imports);
   assert.equal(s.resultsReviewRequired, false);
 
-  s = replaceAttendance(s, s.attendance.filter((a) => a.memberId !== 'sample-morgan'));
+  s = replaceAttendance(
+    s,
+    s.attendance.filter((a) => a.memberId !== 'sample-morgan'),
+  );
   assert.equal(s.resultsReviewRequired, true);
   assert.deepEqual(s.results, imported.results);
 
@@ -109,7 +125,10 @@ test('exact username identifies two Alex Rivers and PDGA corroborates without ma
   const rows = sample();
   const p = reconcile(s, rows);
   assert.equal(p.ready, true);
-  assert.deepEqual(p.resolved.map((r) => r.memberId), ['sample-alex-a', 'sample-alex-b', 'sample-morgan']);
+  assert.deepEqual(
+    p.resolved.map((r) => r.memberId),
+    ['sample-alex-a', 'sample-alex-b', 'sample-morgan'],
+  );
   rows[0].username = 'sample.changed';
   assert.equal(reconcile(s, rows).ready, false);
   assert.equal(reconcile(s, rows, { 0: 'sample-alex-a' }).ready, true);
@@ -122,7 +141,11 @@ test('duplicate usernames, guests, invalid scores and missing attendees block se
   let rows = sample();
   rows.push({ ...rows[0] });
   assert.equal(reconcile(s, rows).ready, false);
-  assert.equal(reconcile(s, rows, { 3: 'exclude' }).ready, true, 'explicit duplicate exclusion resolves exception');
+  assert.equal(
+    reconcile(s, rows, { 3: 'exclude' }).ready,
+    true,
+    'explicit duplicate exclusion resolves exception',
+  );
   rows = sample();
   rows[1].username = '';
   assert.equal(reconcile(s, rows).ready, false);
@@ -130,7 +153,14 @@ test('duplicate usernames, guests, invalid scores and missing attendees block se
   assert.equal(reconcile(s, rows.slice(0, 2)).missing.length, 2);
   const invalid = parseResultRows([SAMPLE_ROWS[0], ['sample.alex.a', 'Alex River', '', '', 3, 3]]);
   assert.match(invalid[0].error, /Missing/);
-  assert.throws(() => parseResultRows([['Name', 'Total'], ['Alex', 54]]), /Username/);
+  assert.throws(
+    () =>
+      parseResultRows([
+        ['Name', 'Total'],
+        ['Alex', 54],
+      ]),
+    /Username/,
+  );
 });
 
 test('reviewed import is idempotent independent of row order, corrected results replace, previous export can be restored', () => {
@@ -158,7 +188,10 @@ test('card policy conserves players, never creates five, spreads unique starting
   for (let count = 0; count <= 72; count++) {
     for (const target of [3, 4]) {
       const sizes = cardSizes(count, target);
-      assert.equal(sizes.reduce((a, b) => a + b, 0), count);
+      assert.equal(
+        sizes.reduce((a, b) => a + b, 0),
+        count,
+      );
       assert.ok(sizes.every((n) => n >= 1 && n <= 4));
     }
   }
@@ -185,7 +218,12 @@ test('Firebase Auth, named Firestore Enterprise DB, and hardened rules are wired
   const rules = fs.readFileSync('firestore.rules', 'utf8');
   assert.match(rules, /^rules_version = '2';/);
   assert.doesNotMatch(rules, /allow write:\s*if isSignedIn\(\)/);
-  assert.doesNotMatch(rules, /allow read:\s*if true;/);
+  const blocks = rules.split(/(?=^    match \/)/m);
+  const publicReads = blocks.filter((block) => /allow (?:read|get|list|get, list):\s*if true;/.test(block));
+  assert.deepEqual(
+    publicReads.map((b) => b.trim().split('/')[1]),
+    ['calendar', 'openRounds', 'clubPublic', 'hiddenUpdates'],
+  );
   assert.match(rules, /match \/leagueCards\/\{eventId\}/);
   assert.match(rules, /match \/leagueMemberByUid\/\{uid\}/);
   assert.match(rules, /match \/pendingClaimByUid\/\{uid\}/);
