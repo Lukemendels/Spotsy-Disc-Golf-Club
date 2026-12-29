@@ -1,3 +1,4 @@
+import { scoreLabel, tagOrder } from '../lib/leagueFirestore';
 import { actionMessage } from '../lib/firebase';
 import React, { useState } from 'react';
 import readXlsxFile, { readSheetNames } from 'read-excel-file';
@@ -9,11 +10,6 @@ import {
   saveReviewedHandleAlias,
   type FirestoreLeagueSnapshot,
 } from '../lib/leagueFirestore';
-
-function scoreLabel(row: { scoreSource: string; score: number }) {
-  if (!/relative/i.test(row.scoreSource)) return row.score + ' strokes';
-  return row.score === 0 ? 'Even' : row.score > 0 ? '+' + row.score : String(row.score);
-}
 
 export function ResultsImportDemo({
   snapshot,
@@ -117,20 +113,16 @@ export function ResultsImportDemo({
   }
 
   function tagPool(field: 'spotsyTag' | 'staffordTag') {
-    const entries = results.flatMap((r) => {
-      const a = attendance.find((row) => row.memberId === r.memberId);
-      return a?.[field] ? [{ ...r, tag: a[field]! }] : [];
-    });
-    const tags = entries.map((e) => e.tag).sort((a, b) => a - b);
-    if (new Set(tags).size !== tags.length) {
+    const { ordered, numbers: tags, duplicate } = tagOrder(results, attendance, field);
+    if (duplicate) {
       return (
         <p className="text-rose-700">
           Two players brought the same tag number. Check their numbers before handing out tags.
         </p>
       );
     }
-    if (!entries.length) return <p className="text-sm">No tags entered.</p>;
-    const ordered = entries.sort((a, b) => a.score - b.score || a.tag - b.tag);
+    if (!ordered.length) return <p className="text-sm">No tags entered.</p>;
+
     return (
       <ol className="space-y-2">
         {ordered.map((r, i) => (

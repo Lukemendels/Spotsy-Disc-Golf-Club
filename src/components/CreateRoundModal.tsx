@@ -1,5 +1,7 @@
+import { virginiaStart } from "../lib/leagueDates";
+import { listRound } from "../lib/clubhouse";
 import React, { useState } from "react";
-import { addDoc, collection } from "firebase/firestore";
+import { doc, writeBatch, collection } from "firebase/firestore";
 import { useAuth } from "../context/AuthContext";
 import { Course } from "../types";
 import { db, handleFirestoreError, OperationType } from "../lib/firebase";
@@ -23,12 +25,7 @@ function courseAccessBadge(accessFees: string): string {
   return "Public";
 }
 
-export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
-  courses,
-  isOpen,
-  onClose,
-  onSuccess,
-}) => {
+export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({ courses, isOpen, onClose, onSuccess }) => {
   const { user, userProfile, signInWithGoogle, ensureUserProfile } = useAuth();
 
   const [courseId, setCourseId] = useState(courses[0]?.id || "loriella-park");
@@ -43,6 +40,7 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
   const [pace, setPace] = useState<"Relaxed" | "Standard" | "Fast">("Standard");
   const [isBeginnerFriendly, setIsBeginnerFriendly] = useState<boolean>(true);
   const [notes, setNotes] = useState("");
+  const [visible, setVisible] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -68,10 +66,9 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
         return;
       }
 
-      const activeProfile =
-        userProfile?.uid === activeUser.uid ? userProfile : await ensureUserProfile(activeUser);
+      const activeProfile = userProfile?.uid === activeUser.uid ? userProfile : await ensureUserProfile(activeUser);
       const displayName = activeProfile.displayName.trim().slice(0, 100);
-      const teeTimeIso = new Date(`${date}T${time}:00`).toISOString();
+      const teeTimeIso = virginiaStart(date, time);
 
       const newRound = {
         courseId,
@@ -92,12 +89,17 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
       };
 
       try {
-        await addDoc(collection(db, "rounds"), newRound);
+        const ref = doc(collection(db, "rounds"));
+        const batch = writeBatch(db);
+        batch.set(ref, newRound);
+        if (visible) listRound(batch, ref.id, newRound, maxCapacity - 1);
+        await batch.commit();
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, "rounds");
       }
 
       setSubmitting(false);
+      setVisible(false);
       if (onSuccess) onSuccess();
       onClose();
     } catch (err) {
@@ -119,12 +121,13 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
             </div>
             <div>
               <h3 className="text-lg font-bold text-white">Organize a Casual Round</h3>
-              <p className="text-xs text-emerald-300">
-                Post your tee time on the Spotsy board for local players
-              </p>
+              <p className="text-xs text-emerald-300">Post your tee time on the Spotsy board for local players</p>
             </div>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition">
+          <button
+            onClick={onClose}
+            className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -162,7 +165,9 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
                 className="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 {selectedCourse.layouts.map((l) => (
-                  <option key={l} value={l}>{l}</option>
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
                 ))}
               </select>
             </div>
@@ -183,7 +188,7 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1 flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-emerald-400" /> Tee Time
+                <Clock className="w-3.5 h-3.5 text-emerald-400" /> Tee time (Virginia)
               </label>
               <input
                 type="time"
@@ -228,6 +233,10 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
             </div>
           </div>
 
+          <label className="flex gap-2 items-start text-sm text-white">
+            <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} />
+            List the course, time, open spots and beginner status publicly. Names and notes stay off the public page.
+          </label>
           <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-emerald-400" />
@@ -257,10 +266,18 @@ export const CreateRoundModal: React.FC<CreateRoundModalProps> = ({
           </div>
 
           <div className="pt-2 flex items-center justify-end gap-3">
-            <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition"
+            >
               Cancel
             </button>
-            <button type="submit" disabled={submitting} className="px-5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/40 transition disabled:opacity-50">
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-900/40 transition disabled:opacity-50"
+            >
               {submitting ? "Posting Round..." : "Post Casual Round"}
             </button>
           </div>

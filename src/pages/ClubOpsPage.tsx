@@ -72,14 +72,11 @@ export function ClubOpsPage({ events }: { events: Event[] }) {
             ))}
           </select>
         </label>
-        <button
-          onClick={() => setScheduling(true)}
-          className="rounded-lg bg-green-700 px-4 py-3 text-sm font-bold text-white"
-        >
-          Schedule next Thursday
-        </button>
       </div>
       <LeagueOperationsDemo key={user.uid + id} eventId={id} date={day} today={today} course={location} />
+      <button onClick={() => setScheduling(true)} className="secondary order-last">
+        Schedule next Thursday
+      </button>
     </div>
   );
 }

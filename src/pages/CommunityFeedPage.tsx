@@ -1,144 +1,399 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useState } from 'react';
+import { deleteDoc, doc, runTransaction, setDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import { useAuth } from '../context/AuthContext';
 import {
-  AlertCircle,
-  ExternalLink,
-  Facebook,
-  MessageCircle,
-  RefreshCw,
-  ThumbsUp,
-} from "lucide-react";
-import { FacebookActivityFeed, FacebookPost } from "../types";
+  cleanText,
+  headline,
+  link,
+  localDate,
+  suggestedCourse,
+  suggestedDate,
+  useClub,
+  type ClubInfo,
+} from '../lib/clubhouse';
+import { INITIAL_COURSES } from '../data/seedData';
+import { CreateEventModal } from '../components/CreateEventModal';
+import type { FacebookPost, Event } from '../types';
 
-const formatPostDate = (value: string) =>
-  new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value));
-
-const formatUpdatedAt = (value: string) =>
-  new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value));
-
-const cleanFacebookText = (text: string) =>
-  text
-    .replace(/@\[(\d+):\d+:([^\]]+)\]/g, "$2")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, "$1\n$2")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-
-const PostCard: React.FC<{ post: FacebookPost }> = ({ post }) => {
-  const [expanded, setExpanded] = useState(false);
-  const text = cleanFacebookText(post.text);
-  const isLong = text.length > 360 || text.split("\n").length > 6;
-
-  return (
-    <article className="bg-white rounded-2xl border border-slate-200 card-shadow overflow-hidden">
-      <div className="p-5 sm:p-6">
-        <div className="flex items-start justify-between gap-4 mb-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-full bg-[#1877F2] text-white flex items-center justify-center shrink-0">
-              <Facebook className="w-5 h-5" fill="currentColor" />
-            </div>
-            <div className="min-w-0">
-              <p className="font-bold text-sm text-slate-900 truncate">Spotsy Disc Golf Club</p>
-              <time className="text-xs text-slate-500" dateTime={post.created_at}>{formatPostDate(post.created_at)}</time>
-            </div>
-          </div>
-          <a href={post.url} target="_blank" rel="noreferrer" aria-label="Open original post on Facebook" className="p-2 rounded-lg text-slate-400 hover:text-[#1877F2] hover:bg-blue-50 transition-colors shrink-0">
-            <ExternalLink className="w-4 h-4" />
-          </a>
-        </div>
-
-        {text ? (
-          <div>
-            <p className={`text-[15px] leading-6 text-slate-700 whitespace-pre-line break-words ${!expanded && isLong ? "line-clamp-6" : ""}`}>{text}</p>
-            {isLong && <button onClick={() => setExpanded((value) => !value)} className="mt-2 text-sm font-semibold text-green-700 hover:text-green-600">{expanded ? "Show less" : "Read more"}</button>}
-          </div>
-        ) : (
-          <p className="text-sm italic text-slate-500">This post contains media. Open it on Facebook to view.</p>
+export function FeedStatus() {
+  const { feed, hidden, failed, refresh } = useClub();
+  if (failed || !feed || hidden === null)
+    return (
+      <p role="status" className="my-3 text-sm">
+        {failed ? 'Updates unavailable. ' : 'Checking group updates… '}
+        {failed && (
+          <button className="textlink" onClick={refresh}>
+            Try again
+          </button>
         )}
-      </div>
-
-      <div className="border-t border-slate-100 bg-slate-50/70 px-5 sm:px-6 py-3 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-4 text-xs font-medium text-slate-500">
-          <span className="flex items-center gap-1.5"><ThumbsUp className="w-4 h-4 text-[#1877F2]" />{post.reactions}</span>
-          <span className="flex items-center gap-1.5"><MessageCircle className="w-4 h-4" />{post.comments}</span>
-        </div>
-        <a href={post.url} target="_blank" rel="noreferrer" className="text-xs font-bold text-[#1877F2] hover:underline">View on Facebook</a>
-      </div>
+      </p>
+    );
+  return (
+    <p className="mt-1 mb-3 text-xs text-slate-500">
+      From the Facebook group · Updated {localDate(feed.updated_at)}
+    </p>
+  );
+}
+function PostText({ text }: { text: string }) {
+  return (
+    <p className="whitespace-pre-line text-[15px] leading-relaxed text-slate-700">
+      {text.split(/(https?:\/\/[^\s]+)/gi).map((s, i) =>
+        i % 2 ? (
+          <a className="textlink underline" href={s} target="_blank" rel="noreferrer" key={i}>
+            {s}
+          </a>
+        ) : (
+          s
+        ),
+      )}
+    </p>
+  );
+}
+export function Post({
+  post,
+  compact = false,
+  full = false,
+}: {
+  post: FacebookPost;
+  compact?: boolean;
+  full?: boolean;
+}) {
+  const { isAdmin } = useAuth();
+  const [expanded, setExpanded] = useState(full);
+  const [copy, setCopy] = useState('');
+  const url = link('community', post.id);
+  const text = cleanText(post.text),
+    long = text.length > 340 || text.split('\n').length > 6;
+  return (
+    <article className="border-t border-slate-200 py-4 space-y-2">
+      <p className="text-xs text-slate-500 font-semibold">
+        {localDate(post.created_at)}
+        {!compact && ' · Community post'}
+      </p>
+      {compact ? (
+        <a className="block text-[15px] leading-snug font-semibold hover:underline break-words" href={url}>
+          {headline(post)}
+          {text.split('\n')[0].length > 105 ? '…' : ''}
+        </a>
+      ) : (
+        <>
+          {text ? (
+            <>
+              <div className={long && !expanded ? 'line-clamp-5' : ''}>
+                <PostText text={text} />
+              </div>
+              {long && !full && (
+                <button className="textlink text-sm" onClick={() => setExpanded(!expanded)}>
+                  {expanded ? 'Show less' : 'Read more'}
+                </button>
+              )}
+            </>
+          ) : (
+            <p className="text-slate-600">
+              This post has no text. See the club calendar for confirmed event details.
+            </p>
+          )}
+          <div className="flex gap-4 flex-wrap items-center text-sm">
+            <a className="textlink" href={url}>
+              Post link
+            </a>
+            <button
+              className="textlink"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(new URL(url, location.href).href);
+                  setCopy('Link copied');
+                } catch {
+                  location.hash = url;
+                  setCopy('Copy the address above');
+                }
+              }}
+            >
+              {copy || 'Copy link'}
+            </button>
+            {/^https:\/\/(www\.)?facebook\.com\//i.test(post.url) && (
+              <a href={post.url} target="_blank" rel="noreferrer" className="text-slate-500">
+                Original on Facebook ↗
+              </a>
+            )}
+          </div>
+          {isAdmin && <PostActions post={post} />}
+        </>
+      )}
     </article>
   );
-};
+}
 
-export const CommunityFeedPage: React.FC = () => {
-  const [feed, setFeed] = useState<FacebookActivityFeed | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const loadFeed = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+function PostActions({ post }: { post: FacebookPost }) {
+  const { hidden, info, infoReady } = useClub();
+  const [event, setEvent] = useState<Partial<Event>>();
+  const [pin, setPin] = useState(false);
+  const [notice, setNotice] = useState('');
+  const hiddenNow = hidden?.includes(post.id);
+  const text = cleanText(post.text);
+  async function toggle() {
+    if (
+      !hiddenNow &&
+      !confirm(
+        'Hide this post on the club site? The original Facebook post and public feed file will remain unchanged.',
+      )
+    )
+      return;
     try {
-      const response = await fetch(`${import.meta.env.BASE_URL}activity.json?ts=${Date.now()}`, { cache: "no-store" });
-      if (!response.ok) throw new Error(`Feed request failed (${response.status})`);
-      const data = (await response.json()) as FacebookActivityFeed;
-      if (!Array.isArray(data.posts)) throw new Error("Feed data is not in the expected format");
-      setFeed(data);
-    } catch (err) {
-      setError("Check your connection and try again.");
-    } finally {
-      setLoading(false);
+      const ref = doc(db, 'hiddenUpdates', post.id);
+      if (hiddenNow) await deleteDoc(ref);
+      else await setDoc(ref, { hidden: true });
+    } catch {
+      setNotice('Couldn’t update the post. Please try again.');
     }
-  }, []);
-
-  useEffect(() => { void loadFeed(); }, [loadFeed]);
-
+  }
+  function start(alert = false) {
+    setEvent({
+      title: headline(post),
+      courseId: suggestedCourse(text),
+      category: alert ? 'Closure' : /workday/i.test(text) ? 'Workday' : 'League',
+      startDateTime: suggestedDate(text, Number(post.created_at.slice(0, 4))),
+      description: text.slice(0, 2000),
+      officialUrl: text.match(/https:\/\/[^\s)]+/i)?.[0] || '',
+    });
+  }
   return (
-    <div className="max-w-3xl mx-auto space-y-5">
-      <section className="bg-slate-900 rounded-2xl p-5 sm:p-7 text-white border border-slate-800 shadow-xl relative overflow-hidden">
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
-          <div>
-            <div className="flex items-center gap-2 text-blue-300 text-xs font-bold uppercase tracking-wider mb-2"><Facebook className="w-4 h-4" fill="currentColor" /><span>From the Facebook group</span></div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Community Feed</h2>
-            <p className="text-sm text-slate-300 mt-2 max-w-xl">Club updates, local rounds, events, course notices, and conversations from the Spotsy disc golf community.</p>
-          </div>
-          <button onClick={() => void loadFeed()} disabled={loading} className="inline-flex self-start items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-60 text-sm font-bold border border-white/10 transition-colors">
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />Refresh
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2 text-sm">
+        {!hiddenNow && (
+          <>
+            <button className="secondary" disabled={!infoReady} onClick={() => setPin(!pin)}>
+              Feature on homepage
+            </button>
+            <button className="secondary" onClick={() => start()}>
+              Add to calendar
+            </button>
+            <button className="secondary" onClick={() => start(true)}>
+              Course alert
+            </button>
+          </>
+        )}
+        {info.source === post.id ? (
+          <p>Clear the announcement in Manage club before hiding this post.</p>
+        ) : (
+          <button className="textlink" onClick={toggle}>
+            {hiddenNow ? 'Restore post' : 'Hide post'}
           </button>
-        </div>
-        <div className="absolute -right-16 -bottom-24 w-64 h-64 bg-[#1877F2]/25 rounded-full blur-3xl pointer-events-none" />
-      </section>
-
-      {feed && !loading && (
-        <div className="flex items-center justify-between gap-4 px-1 text-xs text-slate-500">
-          <span>{feed.posts.length} recent posts</span>
-          <span>Updated {formatUpdatedAt(feed.updated_at)}</span>
-        </div>
+        )}
+      </div>
+      {notice && <p role="status">{notice}</p>}
+      {pin && (
+        <ClubEditor
+          post={post}
+          onDone={() => {
+            setPin(false);
+            setNotice('Announcement published.');
+          }}
+        />
       )}
-
-      {loading && !feed && <div className="space-y-4" aria-label="Loading community posts">{[1, 2, 3].map((item) => <div key={item} className="h-48 bg-white rounded-2xl border border-slate-200 animate-pulse" />)}</div>}
-
-      {error && (
-        <div className="bg-white border border-rose-200 rounded-2xl p-6 text-center">
-          <AlertCircle className="w-8 h-8 text-rose-500 mx-auto mb-3" />
-          <h3 className="font-bold text-slate-900">Community feed unavailable</h3>
-          <p className="text-sm text-slate-500 mt-1">{error}</p>
-          <button onClick={() => void loadFeed()} className="mt-4 px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-bold">Try again</button>
-        </div>
+      {event && (
+        <CreateEventModal
+          courses={INITIAL_COURSES}
+          initial={event}
+          isOpen
+          onClose={() => setEvent(undefined)}
+          onSuccess={() => setNotice('Added to the public calendar.')}
+        />
       )}
-
-      {feed && feed.posts.length === 0 && !loading && <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center"><MessageCircle className="w-8 h-8 text-slate-400 mx-auto mb-3" /><p className="font-bold text-slate-800">No recent posts yet</p></div>}
-
-      {feed && <div className="space-y-4">{feed.posts.map((post) => <PostCard key={post.id} post={post} />)}</div>}
-
-      {feed && <div className="text-center pt-1 pb-3"><a href={feed.group_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-sm font-bold text-[#1877F2] hover:underline"><Facebook className="w-4 h-4" fill="currentColor" />Visit the Facebook group<ExternalLink className="w-3.5 h-3.5" /></a></div>}
     </div>
   );
-};
+}
+
+export function ClubEditor({ post, onDone }: { post?: FacebookPost; onDone?: () => void }) {
+  const { info, infoReady, today } = useClub();
+  const [base, setBase] = useState(info);
+  const [form, setForm] = useState<ClubInfo>(() =>
+    post ? { ...info, announcement: cleanText(post.text).slice(0, 600), source: post.id, expires: '' } : info,
+  );
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  const edit = (fields: Partial<ClubInfo>) => {
+    setForm({ ...form, ...fields });
+    setStatus('');
+  };
+  async function publish(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || !infoReady) return;
+    const next = {
+      ...form,
+      email: form.email.trim(),
+      membership: form.membership.trim(),
+      announcement: form.announcement.trim(),
+    };
+    if (!next.announcement) {
+      next.source = '';
+      next.expires = '';
+    }
+    if (next.expires && next.expires < today) {
+      setStatus('Choose a future date or clear the announcement.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const ok = await runTransaction(db, async (tx) => {
+        const ref = doc(db, 'clubPublic', 'details');
+        const now = (await tx.get(ref)).data();
+        if (Object.entries(base).some(([k, v]) => (now?.[k] ?? '') !== v)) return false;
+        tx.set(ref, next);
+        return true;
+      });
+      if (!ok) {
+        setStatus('Someone else made changes. Reopen this editor to get the latest version.');
+        return;
+      }
+      setBase(next);
+      setForm(next);
+      setStatus('Club information published.');
+      onDone?.();
+    } catch {
+      setStatus('Couldn’t publish. Check your email address and connection.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="panel space-y-4" onSubmit={publish}>
+      <h2 className="title">{post ? 'Feature this update' : 'Club information'}</h2>
+      <p className="text-sm">
+        These details are public.{' '}
+        {post
+          ? 'Review the text and remove personal details. This replaces any current announcement.'
+          : 'Use a club-approved email address.'}
+      </p>
+      {!post && (
+        <>
+          <label className="block font-bold">
+            Club email
+            <input
+              className="entry"
+              type="email"
+              maxLength={254}
+              value={form.email}
+              onChange={(e) => edit({ email: e.target.value })}
+            />
+          </label>
+          <label className="block font-bold">
+            Dues, payment and tag pickup
+            <textarea
+              className="entry"
+              rows={4}
+              maxLength={900}
+              value={form.membership}
+              onChange={(e) => edit({ membership: e.target.value })}
+            />
+          </label>
+        </>
+      )}
+      <label className="block font-bold">
+        Homepage announcement
+        <textarea
+          rows={4}
+          className="entry"
+          maxLength={600}
+          required={!!post}
+          value={form.announcement}
+          onChange={(e) => edit({ announcement: e.target.value, source: post?.id || '' })}
+        />
+      </label>
+      <label className="block font-bold">
+        Show through (optional)
+        <input
+          className="entry"
+          type="date"
+          value={form.expires}
+          onChange={(e) => edit({ expires: e.target.value })}
+        />
+      </label>
+      <div className="flex gap-2 flex-wrap">
+        <button disabled={busy || !infoReady} className="primary">
+          {post ? 'Publish announcement' : 'Publish changes'}
+        </button>
+        {!post && form.announcement && (
+          <button
+            className="secondary"
+            type="button"
+            onClick={() => edit({ announcement: '', source: '', expires: '' })}
+          >
+            Clear announcement
+          </button>
+        )}
+      </div>
+      <p role="status">{status}</p>
+    </form>
+  );
+}
+
+export function CommunityFeedPage({ selected }: { selected: string }) {
+  const { isAdmin } = useAuth();
+  const { posts, feed, hidden, refresh, announcement } = useClub();
+  const [search, setSearch] = useState('');
+  const [showHidden, setShowHidden] = useState(false);
+  const source = showHidden && isAdmin ? (feed?.posts || []).filter((p) => hidden?.includes(p.id)) : posts;
+  const shown = source.filter((p) =>
+    selected ? p.id === selected : p.text.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  return (
+    <section className="panel max-w-3xl mx-auto">
+      <div className="flex justify-between gap-3 flex-wrap items-center">
+        <h1 className="title">Community updates</h1>
+        {selected ? (
+          <a href="#/community" className="textlink">
+            All posts →
+          </a>
+        ) : (
+          <button className="secondary" onClick={refresh}>
+            Reload posts
+          </button>
+        )}
+      </div>
+      <FeedStatus />
+      {!selected && (
+        <>
+          {announcement && (
+            <div className="my-4 rounded-xl bg-amber-50 p-4">
+              <strong>Club announcement</strong>
+              <p className="whitespace-pre-line">{announcement}</p>
+            </div>
+          )}
+          <p className="mb-4 text-sm text-slate-600">
+            Read recent group posts here without Facebook. Updates are checked about every six hours.{' '}
+            <a className="textlink" href="#/play">
+              Check the club calendar
+            </a>{' '}
+            for confirmed plans.
+          </p>
+          <input
+            type="search"
+            aria-label="Search posts"
+            placeholder="Search posts, courses or leagues"
+            value={search}
+            className="entry"
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {isAdmin && (
+            <button className="textlink my-2" onClick={() => setShowHidden(!showHidden)}>
+              {showHidden ? 'Show public posts' : 'Review hidden posts'}
+            </button>
+          )}
+          {feed && hidden && (
+            <p className="text-sm py-3">
+              {shown.length} {showHidden ? 'hidden' : 'recent'} posts
+            </p>
+          )}
+        </>
+      )}
+      {shown.map((post) => (
+        <Post key={post.id} post={post} full={!!selected} />
+      ))}
+      {!shown.length && feed && hidden && (
+        <p>{selected ? 'This update is no longer in the feed.' : 'No matching posts.'}</p>
+      )}
+    </section>
+  );
+}

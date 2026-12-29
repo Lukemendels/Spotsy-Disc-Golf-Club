@@ -392,7 +392,12 @@ export function subscribeLeagueData({
         (snap) => {
           imports = snap.docs.map((d) => {
             const data = d.data() as { id: string; eventId: string; filename: string; importedAt: string };
-            return { id: data.id, eventId: data.eventId, filename: data.filename, importedAt: data.importedAt };
+            return {
+              id: data.id,
+              eventId: data.eventId,
+              filename: data.filename,
+              importedAt: data.importedAt,
+            };
           });
           emit('imports');
         },
@@ -426,7 +431,11 @@ export function subscribeLeagueData({
         report(OperationType.LIST, 'udiscMappings'),
       ),
       onSnapshot(
-        query(collection(db, 'leagueAttendance'), where('ownerUid', '==', uid), where('eventId', '==', eventId)),
+        query(
+          collection(db, 'leagueAttendance'),
+          where('ownerUid', '==', uid),
+          where('eventId', '==', eventId),
+        ),
         (snap) => {
           rawAttendance = snap.docs.map((d) => d.data() as FirestoreAttendanceDoc);
           emit('attendance');
@@ -434,7 +443,11 @@ export function subscribeLeagueData({
         report(OperationType.LIST, 'leagueAttendance'),
       ),
       onSnapshot(
-        query(collection(db, 'leaguePayments'), where('ownerUid', '==', uid), where('eventId', '==', eventId)),
+        query(
+          collection(db, 'leaguePayments'),
+          where('ownerUid', '==', uid),
+          where('eventId', '==', eventId),
+        ),
         (snap) => {
           rawPayments = snap.docs.map((d) => d.data() as FirestorePaymentDoc);
           emit('payments');
@@ -457,7 +470,9 @@ export function subscribeLeagueData({
       doc(db, 'leagueState', eventId),
       (snap) => {
         leagueStateExists = snap.exists();
-        leagueStateDoc = snap.exists() ? (snap.data() as FirestoreLeagueStateDoc) : defaultLeagueState(eventId);
+        leagueStateDoc = snap.exists()
+          ? (snap.data() as FirestoreLeagueStateDoc)
+          : defaultLeagueState(eventId);
         emit('state');
       },
       report(OperationType.GET, `leagueState/${eventId}`),
@@ -535,7 +550,9 @@ export async function saveFirestoreMemberProfile(
       (m) => m.username === handle && m.memberId === memberId && m.ownerUid === user.uid,
     );
     if (existingSelfMapping && !existingSelfMapping.active) {
-      throw new Error('That UDisc username has been deactivated by an organizer. Choose another handle or request organizer review.');
+      throw new Error(
+        'That UDisc username has been deactivated by an organizer. Choose another handle or request organizer review.',
+      );
     }
     // Only write a new self-entered mapping when absent; preserve existing active or admin-reviewed mappings untouched.
     if (!existingSelfMapping) {
@@ -574,7 +591,11 @@ export async function saveFirestoreMemberProfile(
       const prevSnap = await getDoc(doc(db, 'udiscMappings', existingMember.udiscUsername));
       if (prevSnap.exists()) {
         const prevData = prevSnap.data() as FirestoreMappingDoc;
-        if (prevData.ownerUid === user.uid && prevData.reviewedAt === 'member profile entry' && prevData.active) {
+        if (
+          prevData.ownerUid === user.uid &&
+          prevData.reviewedAt === 'member profile entry' &&
+          prevData.active
+        ) {
           batch.delete(doc(db, 'udiscMappings', existingMember.udiscUsername));
         }
       }
@@ -684,7 +705,9 @@ export async function checkInFirestoreMember({
       throw new Error('Check-in is closed. Ask the organizer to reopen it.');
     }
     if (hasResults) {
-      throw new Error('Results have already been imported for this event. Ask the organizer to adjust attendance.');
+      throw new Error(
+        'Results have already been imported for this event. Ask the organizer to adjust attendance.',
+      );
     }
   }
 
@@ -804,7 +827,9 @@ export async function removeFirestoreAttendance({
 
 export async function saveFirestoreLeagueState(
   leagueState: FirestoreLeagueStateDoc,
-  patch: Partial<Pick<FirestoreLeagueStateDoc, 'locked' | 'resultsReviewRequired' | 'published' | 'hasResults'>>,
+  patch: Partial<
+    Pick<FirestoreLeagueStateDoc, 'locked' | 'resultsReviewRequired' | 'published' | 'hasResults'>
+  >,
 ): Promise<void> {
   const next: FirestoreLeagueStateDoc = {
     ...leagueState,
@@ -822,7 +847,7 @@ export async function saveFirestoreLeagueState(
 // organizer cannot cancel an active roster or reopen an already played night.
 export async function openLeagueNight(eventId: string) {
   const state = doc(db, 'leagueState', eventId);
-  await runTransaction(db, async tx => {
+  await runTransaction(db, async (tx) => {
     const calendar = await tx.get(doc(db, 'events', eventId));
     if (!calendar.exists()) throw new Error('This league night is no longer scheduled.');
     if ((await tx.get(state)).exists()) throw new Error('This roster already exists. Refresh to see it.');
@@ -832,12 +857,13 @@ export async function openLeagueNight(eventId: string) {
 
 export async function cancelUnopenedNight(eventId: string) {
   const calendar = doc(db, 'events', eventId);
-  await runTransaction(db, async tx => {
+  await runTransaction(db, async (tx) => {
     if (!(await tx.get(calendar)).exists()) throw new Error('This league night is no longer scheduled.');
     if ((await tx.get(doc(db, 'leagueState', eventId))).exists()) {
       throw new Error('Check-in has already opened. Keep this night for your records.');
     }
     tx.delete(calendar);
+    tx.delete(doc(db, 'calendar', eventId));
   });
 }
 
@@ -848,10 +874,20 @@ export async function saveFirestoreLeagueCardsAndState({
 }: {
   leagueState: FirestoreLeagueStateDoc;
   cards: StoredCard[];
-  statePatch: Partial<Pick<FirestoreLeagueStateDoc, 'locked' | 'resultsReviewRequired' | 'published' | 'hasResults'>>;
+  statePatch: Partial<
+    Pick<FirestoreLeagueStateDoc, 'locked' | 'resultsReviewRequired' | 'published' | 'hasResults'>
+  >;
 }): Promise<void> {
   const now = new Date().toISOString();
   const batch = writeBatch(db);
+  if (statePatch.published) {
+    for (const card of cards) {
+      const group = card.players.map((p) => p.name.split(' · @')[0]).join(', ');
+      for (const player of card.players) {
+        batch.set(doc(db, 'myCards', player.attendanceId), { hole: card.hole, group });
+      }
+    }
+  }
   batch.set(doc(db, 'leagueCards', leagueState.eventId), {
     eventId: leagueState.eventId,
     cardsJson: JSON.stringify(cards),
@@ -947,13 +983,17 @@ export async function reviewFirestoreClaim({
   }
   const previous = rawMembers.find((m) => m.authUid === claim.authId && m.id !== claim.memberId);
   if (previous) {
-    const prevAttSnap = await getDocs(query(collection(db, 'leagueAttendance'), where('memberId', '==', previous.id)));
+    const prevAttSnap = await getDocs(
+      query(collection(db, 'leagueAttendance'), where('memberId', '==', previous.id)),
+    );
     if (!prevAttSnap.empty) {
       throw new Error('This player is already on a roster. Check with them before linking the profiles.');
     }
   }
 
-  const targetAttSnap = await getDocs(query(collection(db, 'leagueAttendance'), where('memberId', '==', target.id)));
+  const targetAttSnap = await getDocs(
+    query(collection(db, 'leagueAttendance'), where('memberId', '==', target.id)),
+  );
   const allTargetAttendance = targetAttSnap.empty
     ? rawAttendance.filter((row) => row.memberId === target.id)
     : targetAttSnap.docs.map((d) => d.data() as FirestoreAttendanceDoc);
@@ -1124,10 +1164,11 @@ export async function commitFirestoreResults({
       });
     }
 
-    for (let i = 0; i < staleResultIds.length; i += 400) {
+    for (let i = 0; i < staleResultIds.length; i += 200) {
       const delBatch = writeBatch(db);
-      for (const oldDocId of staleResultIds.slice(i, i + 400)) {
+      for (const oldDocId of staleResultIds.slice(i, i + 200)) {
         delBatch.delete(doc(db, 'leagueResults', oldDocId));
+        delBatch.delete(doc(db, 'myScores', oldDocId));
       }
       await delBatch.commit();
     }
@@ -1141,12 +1182,25 @@ export async function commitFirestoreResults({
         updatedAt: now,
       } satisfies FirestoreLeagueStateDoc);
     } else {
+      const roster = state.attendance.filter((a) => a.eventId === eventId);
+      const scores = included.map((r) => ({ memberId: r.memberId, score: r.row.score }));
+      const tags = (field: 'spotsyTag' | 'staffordTag') => {
+        const { ordered, numbers, duplicate } = tagOrder(scores, roster, field);
+        return new Map(ordered.map((r, i) => [r.memberId, duplicate ? 0 : numbers[i]]));
+      };
+      const spotsy = tags('spotsyTag'),
+        stafford = tags('staffordTag');
       // Chunk leagueResults writes to <= 8 rows so raw existsAfter/getAfter rule calls stay <= 16 (< 20).
       for (let i = 0; i < included.length; i += 8) {
         const resBatch = writeBatch(db);
         const slice = included.slice(i, i + 8);
         for (const item of slice) {
           const resultDocId = `${eventId}__${item.memberId}`;
+          resBatch.set(doc(db, 'myScores', resultDocId), {
+            label: scoreLabel(item.row),
+            spotsy: spotsy.get(item.memberId) || 0,
+            stafford: stafford.get(item.memberId) || 0,
+          });
           resBatch.set(doc(db, 'leagueResults', resultDocId), {
             eventId,
             memberId: item.memberId,
@@ -1333,7 +1387,9 @@ export async function clearFirestoreEventRoster(leagueState: FirestoreLeagueStat
 }
 
 export async function deleteLeagueResults(leagueState: FirestoreLeagueStateDoc): Promise<void> {
-  const snap = await getDocs(query(collection(db, 'leagueResults'), where('eventId', '==', leagueState.eventId)));
+  const snap = await getDocs(
+    query(collection(db, 'leagueResults'), where('eventId', '==', leagueState.eventId)),
+  );
   const now = new Date().toISOString();
   if (snap.docs.length === 0) {
     await setDoc(doc(db, 'leagueState', leagueState.eventId), {
@@ -1359,4 +1415,23 @@ export async function deleteLeagueResults(leagueState: FirestoreLeagueStateDoc):
     }
     await batch.commit();
   }
+}
+
+export function tagOrder<T extends { memberId: string; score: number }>(
+  results: T[],
+  attendance: Attendance[],
+  field: 'spotsyTag' | 'staffordTag',
+) {
+  const ordered = results
+    .flatMap((r) => {
+      const tag = attendance.find((a) => a.memberId === r.memberId)?.[field];
+      return tag ? [{ ...r, tag }] : [];
+    })
+    .sort((a, b) => a.score - b.score || a.tag - b.tag);
+  const numbers = ordered.map((e) => e.tag).sort((a, b) => a - b);
+  return { ordered, numbers, duplicate: new Set(numbers).size !== numbers.length };
+}
+export function scoreLabel(row: { scoreSource: string; score: number }) {
+  if (!/relative/i.test(row.scoreSource)) return row.score + ' strokes';
+  return row.score === 0 ? 'Even' : row.score > 0 ? '+' + row.score : String(row.score);
 }

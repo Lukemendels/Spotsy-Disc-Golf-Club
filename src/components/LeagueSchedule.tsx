@@ -1,3 +1,4 @@
+import { publicEvent } from '../lib/clubhouse';
 import React, { useEffect, useState } from 'react';
 import { doc, runTransaction } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
@@ -51,7 +52,7 @@ export function ScheduleNight({
         if ((await tx.get(calendar)).exists() || (await tx.get(doc(db, 'leagueState', id))).exists()) {
           throw new Error(nightLabel(date) + ' is already scheduled. Select it under Run league night.');
         }
-        tx.set(calendar, {
+        const event = {
           title: 'Thursday Night League',
           category: 'League',
           courseId: course,
@@ -63,7 +64,9 @@ export function ScheduleNight({
           officialUrl: '',
           createdBy: user.uid,
           createdAt: new Date().toISOString(),
-        });
+        } as const;
+        tx.set(calendar, event);
+        tx.set(doc(db, 'calendar', id), publicEvent(event));
       });
       onSave(id);
     } catch (err) {
@@ -81,7 +84,7 @@ export function ScheduleNight({
       <div>
         <h2 className="text-xl font-bold">Schedule a Thursday</h2>
         <p className="mt-1 text-sm text-slate-600">
-          Add it to the club calendar with a fresh roster. Open check-in on league day.
+          Publish the course and time on the public calendar with a fresh roster. Open check-in on league day.
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">

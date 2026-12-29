@@ -1,29 +1,21 @@
-import React, { useState } from "react";
-import { doc, getDoc, setDoc } from "firebase/firestore";
-import { useAuth } from "../context/AuthContext";
-import { db, handleFirestoreError, OperationType, actionMessage } from "../lib/firebase";
-import {
-  Sparkles,
-  ShieldCheck,
-  Tag,
-  CreditCard,
-  Mail,
-  CheckCircle2,
-  Lock,
-  Gift,
-  Send,
-} from "lucide-react";
+import { Contact } from './LeadershipPage';
+import { useClub } from '../lib/clubhouse';
+import React, { useState } from 'react';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { useAuth } from '../context/AuthContext';
+import { db, handleFirestoreError, OperationType, actionMessage } from '../lib/firebase';
+import { Sparkles, ShieldCheck, Tag, CreditCard, Mail, CheckCircle2, Lock, Gift, Send } from 'lucide-react';
 
 export const JoinClubPage: React.FC = () => {
   const { user, signInWithGoogle } = useAuth();
   const [submitting, setSubmitting] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
-  const [errorMsg, setErrorMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState('');
 
   const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
-    setErrorMsg("");
+    setErrorMsg('');
     try {
       const activeUser = user || (await signInWithGoogle());
       if (!activeUser) {
@@ -31,10 +23,10 @@ export const JoinClubPage: React.FC = () => {
         return;
       }
       if (!activeUser.email || !activeUser.emailVerified) {
-        throw new Error("A verified Google account email is required to subscribe.");
+        throw new Error('A verified Google account email is required to subscribe.');
       }
 
-      const subRef = doc(db, "announcementSubscriptions", activeUser.uid);
+      const subRef = doc(db, 'announcementSubscriptions', activeUser.uid);
       const existing = await getDoc(subRef);
       const createdAt = existing.exists()
         ? String(existing.data().createdAt || new Date().toISOString())
@@ -53,128 +45,36 @@ export const JoinClubPage: React.FC = () => {
       setSubmitting(false);
       setSubscribed(true);
     } catch (err) {
-      console.error("Error subscribing:", err);
+      console.error('Error subscribing:', err);
       setErrorMsg(actionMessage(err));
       setSubmitting(false);
     }
   };
 
+  const { info } = useClub();
   return (
-    <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl text-white shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-1.5 text-green-400 text-xs font-bold uppercase tracking-wider mb-1">
-            <Sparkles className="w-4 h-4" />
-            <span>2026 Membership Drive</span>
-          </div>
-          <h1 className="text-2xl font-extrabold tracking-tight">
-            Join Spotsy Disc Golf Club
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-xl">
-            Support course maintenance, compete in weekly tag battles, and enjoy member perks at local courses including Wilderness Ridge and Loriella Park.
-          </p>
-        </div>
-
-        {/* Pricing Badge */}
-        <div className="bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 shrink-0 text-center">
-          <span className="text-2xl font-extrabold text-green-400">Annual</span>
-          <span className="text-xs text-slate-300 font-bold block">Dues confirmed by treasurer</span>
-        </div>
-      </div>
-
-      {/* Benefits Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Club Course Perks */}
-        <div className="bg-white border border-slate-200 card-shadow p-5 rounded-xl space-y-2">
-          <div className="p-2 bg-green-50 text-green-700 rounded-lg w-fit border border-green-100">
-            <Lock className="w-5 h-5" />
-          </div>
-          <h3 className="text-base font-bold text-slate-900">Club Course Perks</h3>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            A current club tag unlocks free play at <strong className="text-green-700">Wilderness Ridge</strong> (check current WPR resort details for <strong className="text-teal-700">Hazel Grove at WPR</strong>) alongside public favorites like <strong className="text-slate-800">Loriella Park</strong>.
-          </p>
-        </div>
-
-        {/* Physical Bag Tag */}
-        <div className="bg-white border border-slate-200 card-shadow p-5 rounded-xl space-y-2">
-          <div className="p-2 bg-green-50 text-green-700 rounded-lg w-fit border border-green-100">
-            <Tag className="w-5 h-5" />
-          </div>
-          <h3 className="text-base font-bold text-slate-900">Club bag tag</h3>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Bring your club tag to a bag tag round. A lower score can earn you a lower tag number.
-          </p>
-        </div>
-
-        {/* Discounts & Perks */}
-        <div className="bg-white border border-slate-200 card-shadow p-5 rounded-xl space-y-2">
-          <div className="p-2 bg-green-50 text-green-700 rounded-lg w-fit border border-green-100">
-            <Gift className="w-5 h-5" />
-          </div>
-          <h3 className="text-base font-bold text-slate-900">Club Event & Tag Perks</h3>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Members qualify for weekly bag tag battles, optional ace pots, and CTP prizes. Exact tournament entry benefits are confirmed per event by leadership.
-          </p>
-        </div>
-
-        {/* Voice in Community */}
-        <div className="bg-white border border-slate-200 card-shadow p-5 rounded-xl space-y-2">
-          <div className="p-2 bg-green-50 text-green-700 rounded-lg w-fit border border-green-100">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
-          <h3 className="text-base font-bold text-slate-900">Voting Rights & Representation</h3>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Participate in annual officer elections, vote on new course tee pad installations, and influence Parks & Rec liaisons.
-          </p>
-        </div>
-      </div>
-
-      {/* Payment & Tag Delivery Steps */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4 card-shadow">
-        <div className="flex items-center gap-3 border-b border-slate-100 pb-3">
-          <div className="p-2 bg-green-100 text-green-800 rounded-lg">
-            <CreditCard className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-slate-900">How to Get Your 2026 Tag</h2>
-            <p className="text-xs text-slate-500">Simple 3-step membership payment & physical tag pick-up</p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-slate-700">
-          <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1.5">
-            <span className="w-5 h-5 rounded-full bg-green-600 text-white font-bold inline-flex items-center justify-center text-xs">
-              1
-            </span>
-            <h4 className="font-bold text-slate-900 text-xs">Confirm dues with the treasurer</h4>
-            <p className="text-slate-600 leading-relaxed">
-              Confirm official dues, membership period, benefits, and approved payment channel with the club treasurer. Signing in here does not establish paid membership.
-            </p>
-          </div>
-
-          <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1.5">
-            <span className="w-5 h-5 rounded-full bg-green-600 text-white font-bold inline-flex items-center justify-center text-xs">
-              2
-            </span>
-            <h4 className="font-bold text-slate-900 text-xs">Tag Pick-up Steps</h4>
-            <p className="text-slate-600 leading-relaxed">
-              Pick up your physical tag at any Sunday Morning Tag Match at Loriella Park (9:00 AM at Hole 1 shelter) or contact Treasurer.
-            </p>
-          </div>
-
-          <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1.5">
-            <span className="w-5 h-5 rounded-full bg-green-600 text-white font-bold inline-flex items-center justify-center text-xs">
-              3
-            </span>
-            <h4 className="font-bold text-slate-900 text-xs">Bring your bag tag</h4>
-            <p className="text-slate-600 leading-relaxed">
-              Bring your tag to league night and enter its number when you check in.
-            </p>
-          </div>
-        </div>
+    <div className="space-y-5 max-w-3xl mx-auto">
+      <section className="panel space-y-4">
+        <p className="eyebrow">Membership</p>
+        <h1 className="title">Join Spotsy Disc Golf Club</h1>
+        <p>
+          Your dues help maintain our local courses. A current club tag covers play at{' '}
+          <a className="textlink" href="#/courses/wilderness-ridge">
+            Wilderness Ridge
+          </a>{' '}
+          and lets you take part in bag tag rounds.
+        </p>
+        <p>
+          Bring your numbered tag to the check-in table. After the round, a lower score can earn you a lower
+          number.
+        </p>
+        <h2 className="font-bold text-lg">Dues and tag pickup</h2>
+        <p className="whitespace-pre-line">
+          {info.membership ||
+            'Ask about current dues, payment and tag pickup before joining. Signing in to play is free.'}
+        </p>
+        <Contact />
       </section>
-
       {/* Non-Facebook Email Subscription Form */}
       <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-3 card-shadow">
         <div className="flex items-center gap-3">
@@ -182,15 +82,18 @@ export const JoinClubPage: React.FC = () => {
             <Mail className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-slate-900">Don't Use Facebook? Get Email Updates!</h3>
+            <h3 className="text-base font-bold text-slate-900">Interested in email updates?</h3>
             <p className="text-xs text-slate-500">
-              Join the list for club news by email.
+              Join the interest list. Email updates haven’t started yet.
             </p>
           </div>
         </div>
 
         {errorMsg && (
-          <div role="alert" className="bg-rose-50 border border-rose-200 p-3 rounded-lg text-xs text-rose-800 font-medium">
+          <div
+            role="alert"
+            className="bg-rose-50 border border-rose-200 p-3 rounded-lg text-xs text-rose-800 font-medium"
+          >
             {errorMsg}
           </div>
         )}
@@ -203,9 +106,7 @@ export const JoinClubPage: React.FC = () => {
         ) : (
           <form onSubmit={(e) => void handleSubscribe(e)} className="flex flex-col sm:flex-row gap-2 pt-1">
             <div className="flex-1 bg-slate-100 border border-slate-200 text-slate-700 rounded-lg px-3 py-2 text-xs">
-              {user?.email
-                ? `Updates will go to ${user.email}`
-                : "Sign in with Google to join the list."}
+              {user?.email ? `Updates will go to ${user.email}` : 'Sign in with Google to join the list.'}
             </div>
             <button
               type="submit"
@@ -213,7 +114,7 @@ export const JoinClubPage: React.FC = () => {
               className="bg-green-600 hover:bg-green-500 text-white font-bold px-5 py-2 rounded-lg text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50 shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>{submitting ? "Saving..." : user ? "Save email updates" : "Sign in & save"}</span>
+              <span>{submitting ? 'Saving...' : user ? 'Save email updates' : 'Sign in & save'}</span>
             </button>
           </form>
         )}
@@ -221,4 +122,3 @@ export const JoinClubPage: React.FC = () => {
     </div>
   );
 };
-

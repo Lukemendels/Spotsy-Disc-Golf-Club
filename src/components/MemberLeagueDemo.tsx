@@ -1,3 +1,5 @@
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import { actionMessage } from '../lib/firebase';
 import React, { useEffect, useState } from 'react';
 import { playerLabel } from '../lib/playerLabel';
@@ -218,9 +220,17 @@ export function MemberLeagueDemo({
           {paid ? (
             <p className="font-semibold">Ace pot paid</p>
           ) : selectedAttendance.aceRequested ? (
-            <p className="font-semibold text-amber-900">Ace pot requested. Pay at the table to confirm your entry.</p>
+            <p className="font-semibold text-amber-900">
+              Ace pot requested. Pay at the table to confirm your entry.
+            </p>
           ) : null}
-          <p className="text-sm">{next}</p>
+          <MyNight
+            key={selectedAttendance.id}
+            id={selectedAttendance.id}
+            scores={hasResults && !leagueState.resultsReviewRequired}
+            cards={leagueState.published}
+            fallback={leagueState.resultsReviewRequired ? 'Scores are under review.' : next}
+          />
         </div>
       )}
 
@@ -455,7 +465,9 @@ export function MemberLeagueDemo({
           guestDirectory.length > 0 && (
             <details className="space-y-2 border-t pt-4">
               <summary className="text-sm font-bold cursor-pointer">Already checked in at the table?</summary>
-              <p className="text-sm">Choose your name. If more than one matches, ask the organizer for help.</p>
+              <p className="text-sm">
+                Choose your name. If more than one matches, ask the organizer for help.
+              </p>
               <select
                 aria-label="Guest name"
                 value={selection}
@@ -478,7 +490,8 @@ export function MemberLeagueDemo({
                 className={buttonClass}
                 onClick={() =>
                   void act(async () => {
-                    const profile = userProfile?.uid === user.uid ? userProfile : await ensureUserProfile(user);
+                    const profile =
+                      userProfile?.uid === user.uid ? userProfile : await ensureUserProfile(user);
                     await requestFirestoreGuestClaim(user, profile.displayName, selection, rawClaims);
                   })
                 }
@@ -550,4 +563,72 @@ export function MemberLeagueDemo({
       )}
     </section>
   );
+}
+
+function MyNight({
+  id,
+  scores,
+  cards,
+  fallback,
+}: {
+  id: string;
+  scores: boolean;
+  cards: boolean;
+  fallback: string;
+}) {
+  const [card, setCard] = useState<{ hole: number; group: string }>();
+  const [result, setResult] = useState<{ label: string; spotsy: number; stafford: number }>();
+  useEffect(() => {
+    setCard(undefined);
+    if (cards && !scores)
+      return onSnapshot(
+        doc(db, 'myCards', id),
+        { includeMetadataChanges: true },
+        (s) => {
+          if (!s.metadata.fromCache) setCard(s.data() as typeof card);
+        },
+        () => setCard(undefined),
+      );
+  }, [id, cards, scores]);
+  useEffect(() => {
+    setResult(undefined);
+    if (scores)
+      return onSnapshot(
+        doc(db, 'myScores', id),
+        { includeMetadataChanges: true },
+        (s) => {
+          if (!s.metadata.fromCache) setResult(s.data() as typeof result);
+        },
+        () => setResult(undefined),
+      );
+  }, [id, scores]);
+  if (scores && result)
+    return (
+      <div className="mt-3 border-t border-green-200 pt-3">
+        <h3 className="text-xl font-extrabold">Your score · {result.label}</h3>
+        {!!(result.spotsy || result.stafford) && (
+          <>
+            <p className="mt-2 text-sm font-bold">Suggested tag pickup</p>
+            <p>
+              {[
+                result.spotsy && 'Spotsy #' + result.spotsy,
+                result.stafford && 'Stafford #' + result.stafford,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+            <p className="text-sm">Confirm your tags with the organizer at the table.</p>
+          </>
+        )}
+      </div>
+    );
+  if (cards && !scores && card)
+    return (
+      <div className="border-t border-green-200 pt-3">
+        <p className="text-sm">Cards are ready</p>
+        <h3 className="text-2xl font-black">Start on hole {card.hole}</h3>
+        <p className="text-sm break-words">{card.group}</p>
+      </div>
+    );
+  return <p className="text-sm">{fallback}</p>;
 }
