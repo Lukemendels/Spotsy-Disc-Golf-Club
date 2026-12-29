@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const base = process.env.DEMO_URL || 'http://127.0.0.1:4173/';
+const base = process.env.DEMO_URL || (process.env.GITHUB_ACTIONS === 'true'
+  ? 'http://127.0.0.1:4173/Spotsy-Disc-Golf-Club/'
+  : 'http://127.0.0.1:4173/');
 const browser = await chromium.launch({
   executablePath: process.env.BROWSER_EXECUTABLE || undefined,
   args: ['--disable-gpu'],
@@ -46,6 +48,8 @@ try {
   for (const tab of ['Club', 'Membership', 'Contact', 'Courses']) {
     await nav(tab);
     if (tab === 'Courses') {
+      // Hash navigation can finish after the button click resolves.
+      await page.getByRole('heading', { name: 'Local Disc Golf Courses' }).waitFor();
       const cards = page.getByRole('article');
       assert.equal(await cards.count(), 8);
       const galleries = new Set();
