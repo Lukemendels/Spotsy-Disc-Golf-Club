@@ -22,7 +22,7 @@ export const INITIAL_COURSES: Course[] = [
     accessFees: "Free / public county park",
     directionsUrl: "https://maps.google.com/?q=Loriella+Park+Disc+Golf+Course",
     sourceUrl: "https://udisc.com/courses/loriella-park-4MIw",
-    notes: "18 holes with two tee sets and red/yellow basket positions. No Gold layout.",
+    notes: "18 holes. White tees are short and red tees are long. Choose red or yellow baskets.",
     holes: 18,
   },
   {

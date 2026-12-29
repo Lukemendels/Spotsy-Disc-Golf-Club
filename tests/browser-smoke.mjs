@@ -47,11 +47,17 @@ try {
   await checkScreen();
   for (const tab of ['Club', 'Membership', 'Contact', 'Courses']) {
     await nav(tab);
+    if (tab === 'Club') {
+      await page.getByText(/start from the short white tees and aim for the red baskets/).waitFor();
+      await page.getByText('Rules, etiquette and beginner layouts').click();
+      await page.getByText('Loriella Park (White Tees → Red Baskets)', { exact: true }).waitFor();
+    }
     if (tab === 'Courses') {
       // Hash navigation can finish after the button click resolves.
       await page.getByRole('heading', { name: 'Local Disc Golf Courses' }).waitFor();
       const cards = page.getByRole('article');
       assert.equal(await cards.count(), 8);
+      await cards.filter({ hasText: 'Loriella Park' }).getByText(/White tees are short and red tees are long/).waitFor();
       const galleries = new Set();
       for (const card of await cards.all()) {
         const source = await card

@@ -90,11 +90,11 @@ export const NewToDiscGolfPage: React.FC<NewToDiscGolfPageProps> = () => {
         </div>
         {beginner && <EventCard event={beginner} />}
         <p>
-          <b>Playing on your own?</b> Try the red tees to red baskets at{" "}
+          <b>Playing on your own?</b> At{" "}
           <a className="textlink" href="#/courses/loriella-park">
             Loriella Park
           </a>
-          . It’s free and you don’t need a club tag.
+          , start from the short white tees and aim for the red baskets. It’s free and you don’t need a club tag.
         </p>
       </section>
       <details className="panel">
@@ -180,9 +180,9 @@ export const NewToDiscGolfPage: React.FC<NewToDiscGolfPageProps> = () => {
             <h3 className="text-base font-bold text-slate-900">4. Best Local Beginner Layouts</h3>
             <div className="space-y-1.5 text-xs text-slate-600">
               <div className="p-2 bg-slate-50 rounded-lg border border-slate-200">
-                <p className="font-bold text-slate-800">Loriella Park (Red Tees → Red Baskets)</p>
+                <p className="font-bold text-slate-800">Loriella Park (White Tees → Red Baskets)</p>
                 <p className="text-slate-500">
-                  Shorter tee positions designed for approachable distances and shot-shaping practice.
+                  The white tees are short. The red tees are long.
                 </p>
               </div>
               <div className="p-2 bg-slate-50 rounded-lg border border-slate-200">
